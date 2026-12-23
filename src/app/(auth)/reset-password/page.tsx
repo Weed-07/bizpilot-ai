@@ -8,7 +8,7 @@ import { Alert } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { getAuthAdapter, isAuthConfigError } from "@/lib/auth";
-import { verifyEmailSchema } from "@/lib/validation/auth";
+import { resetTokenSchema } from "@/lib/validation/auth";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Choose a new password" };
@@ -31,7 +31,7 @@ export default async function ResetPasswordPage({ searchParams }: { searchParams
   let lookupFailed = false;
   try {
     if (adapter.provider === "local") {
-      valid = Boolean(token) && verifyEmailSchema.safeParse({ token }).success
+      valid = Boolean(token) && resetTokenSchema.safeParse({ token }).success
         ? await adapter.isPasswordResetTokenValid(token!)
         : false;
     } else {

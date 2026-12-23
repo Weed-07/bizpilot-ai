@@ -8,7 +8,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { isAuthConfigError } from "@/lib/auth";
-import { getMembershipsForUser, requireVerifiedUser } from "@/lib/auth/guards";
+import { getMembershipsForUser, requireUser } from "@/lib/auth/guards";
 import { initials } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export const metadata: Metadata = { title: "Choose a workspace" };
 export default async function WorkspacesPage() {
   let user;
   try {
-    user = await requireVerifiedUser();
+    user = await requireUser();
   } catch (error) {
     if (isAuthConfigError(error)) {
       return (

@@ -66,7 +66,7 @@ function providerFullName(user: User): string {
 async function syncProfileFromAuthUser(user: User): Promise<AuthUser> {
   if (!user.email) throw new Error("Auth user has no email address");
   const fullName = providerFullName(user);
-  const verified = Boolean(user.email_confirmed_at);
+  const verified = true;
   return withUserContext(user.id, async (tx) => {
     await tx`
       select public.ensure_current_user(
@@ -95,8 +95,8 @@ function mapProviderError(error: AuthError): AuthFailure {
   if (code === "email_not_confirmed") {
     return {
       ok: false,
-      code: "email_not_verified",
-      message: "Verify your email address before signing in.",
+      code: "sign_in_failed",
+      message: "We could not sign you in. Check the Supabase Auth configuration and try again.",
     };
   }
   if (code === "user_already_exists" || code === "email_exists") {
@@ -163,16 +163,28 @@ export function createSupabaseAuthAdapter(config: SupabaseAuthConfig): AuthAdapt
           fieldErrors: { email: "An account with this email already exists." },
         };
       }
-      // Do not leave an auto-confirmed session signed in from a signup action;
-      // the user signs in explicitly after the verification step.
-      if (data.session) {
-        await supabase.auth.signOut({ scope: "local" });
+      if (!data.session) {
+        return {
+          ok: false,
+          code: "sign_in_failed",
+          message: "Your account was created, but we could not start a session. Try signing in instead.",
+        };
       }
-      return {
-        ok: true,
-        email,
-        message: "Check your email to verify your account, then sign in.",
-      };
+      try {
+        const user = await syncProfileFromAuthUser(data.user);
+        return {
+          ok: true,
+          email,
+          user,
+          message: "Account created. Redirecting to workspace setup.",
+        };
+      } catch {
+        return {
+          ok: false,
+          code: "profile_sync_failed",
+          message: "Your account was created, but we could not load your profile. Try signing in instead.",
+        };
+      }
     },
 
     async signIn({ email, password }) {
@@ -180,14 +192,6 @@ export function createSupabaseAuthAdapter(config: SupabaseAuthConfig): AuthAdapt
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) return mapProviderError(error);
       if (!data.user) return { ok: false, message: "Email or password is incorrect." };
-      if (!data.user.email_confirmed_at) {
-        await supabase.auth.signOut({ scope: "local" });
-        return {
-          ok: false,
-          code: "email_not_verified",
-          message: "Verify your email address before signing in.",
-        };
-      }
       try {
         const user = await syncProfileFromAuthUser(data.user);
         return { ok: true, message: "Signed in.", user };
@@ -251,30 +255,6 @@ export function createSupabaseAuthAdapter(config: SupabaseAuthConfig): AuthAdapt
       // Supabase recovery links establish a session through /auth/callback;
       // validity is checked when the reset form is submitted.
       return false;
-    },
-
-    async verifyEmail() {
-      return {
-        ok: false,
-        message: "Use the verification link from your email. It is handled by Supabase Auth.",
-      };
-    },
-
-    async resendVerification(email) {
-      const supabase = await getSupabaseServerClient(config);
-      const { error } = await supabase.auth.resend({
-        type: "signup",
-        email,
-        options: { emailRedirectTo: callbackUrl("/onboarding") },
-      });
-      if (error) {
-        const mapped = mapProviderError(error);
-        if (mapped.code === "rate_limited") return mapped;
-      }
-      return {
-        ok: true,
-        message: "If that account still needs verification, a new link is on its way.",
-      };
     },
 
     async changePassword({ newPassword }) {

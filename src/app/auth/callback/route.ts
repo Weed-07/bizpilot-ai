@@ -14,7 +14,7 @@ function loginError(request: NextRequest) {
 }
 
 /**
- * Supabase Auth PKCE callback used for email verification and password recovery.
+ * Supabase Auth PKCE callback used for password recovery and OTP sessions.
  * Local auth does not use this route.
  */
 export async function GET(request: NextRequest) {

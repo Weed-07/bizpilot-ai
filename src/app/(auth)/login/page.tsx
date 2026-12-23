@@ -30,11 +30,12 @@ export default async function LoginPage({ searchParams }: { searchParams: Search
 
   const nextRaw = param(params.next);
   const next = nextRaw ? sanitizeNextPath(nextRaw, "") || undefined : undefined;
+  const emailRaw = param(params.email);
+  const defaultEmail =
+    emailRaw && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw) ? emailRaw.toLowerCase().slice(0, 320) : undefined;
 
   let notice: { variant: "success" | "info" | "error"; message: string } | null = null;
-  if (param(params.verified) === "1") {
-    notice = { variant: "success", message: "Email verified. Sign in to continue to your workspace." };
-  } else if (param(params.reset) === "1") {
+  if (param(params.reset) === "1") {
     notice = { variant: "success", message: "Password updated. Sign in with your new password." };
   } else if (param(params.logged_out) === "1") {
     notice = { variant: "info", message: "You have been signed out securely." };
@@ -52,7 +53,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Search
     >
       <div className="space-y-5">
         {notice ? <Alert variant={notice.variant}>{notice.message}</Alert> : null}
-        <LoginForm next={next} />
+        <LoginForm next={next} defaultEmail={defaultEmail} />
       </div>
     </AuthCard>
   );

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { ConfigErrorPanel } from "@/components/auth/config-error";
 import { OnboardingWizard } from "@/components/onboarding/onboarding-wizard";
 import { isAuthConfigError } from "@/lib/auth";
-import { getMembershipsForUser, requireVerifiedUser } from "@/lib/auth/guards";
+import { getMembershipsForUser, requireUser } from "@/lib/auth/guards";
 import { getActivePlans } from "@/lib/onboarding/plans";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Set up your workspace" };
 export default async function OnboardingPage() {
   let user;
   try {
-    user = await requireVerifiedUser();
+    user = await requireUser();
   } catch (error) {
     if (isAuthConfigError(error)) {
       return (

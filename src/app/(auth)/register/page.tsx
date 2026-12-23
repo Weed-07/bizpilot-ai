@@ -21,7 +21,7 @@ export default function RegisterPage() {
   return (
     <AuthCard
       title="Create your account"
-      description="Start with a secure account. You will set up your business workspace right after verifying your email."
+      description="Create your account and go straight to setting up your business workspace."
     >
       <RegisterForm />
     </AuthCard>

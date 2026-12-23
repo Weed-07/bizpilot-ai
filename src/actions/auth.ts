@@ -3,14 +3,7 @@
 import { redirect } from "next/navigation";
 import { getAuthAdapter, isAuthConfigError } from "@/lib/auth";
 import { getPostAuthDestination, sanitizeNextPath } from "@/lib/auth/guards";
-import {
-  forgotPasswordSchema,
-  loginSchema,
-  registerSchema,
-  resendVerificationSchema,
-  resetPasswordSchema,
-  verifyEmailSchema,
-} from "@/lib/validation/auth";
+import { forgotPasswordSchema, loginSchema, registerSchema, resetPasswordSchema } from "@/lib/validation/auth";
 import { fieldErrorsFromZod } from "@/lib/validation/common";
 import { readString } from "./helpers";
 import type { FormState } from "./state";
@@ -69,11 +62,14 @@ export async function registerAction(
       status: "error",
       code: result.code,
       message: result.message,
+      email: parsed.data.email,
       fieldErrors: result.fieldErrors,
     };
   }
 
-  redirect(`/verify-email?email=${encodeURIComponent(result.email)}&sent=1`);
+  // Registration signs local users in immediately and sends them straight to
+  // onboarding; there is no email verification step.
+  redirect("/onboarding");
 }
 
 export async function loginAction(
@@ -233,79 +229,4 @@ export async function resetPasswordAction(
   }
 
   redirect("/login?reset=1");
-}
-
-export async function verifyEmailAction(
-  _prevState: FormState,
-  formData: FormData,
-): Promise<FormState> {
-  const parsed = verifyEmailSchema.safeParse({ token: readString(formData, "token") });
-  if (!parsed.success) {
-    return {
-      status: "error",
-      message: "This verification link is invalid. Request a new one.",
-      fieldErrors: fieldErrorsFromZod(parsed.error),
-    };
-  }
-
-  let result;
-  try {
-    const adapter = getAuthAdapter();
-    result = await adapter.verifyEmail(parsed.data.token);
-  } catch (error) {
-    if (isAuthConfigError(error)) return configFailure(error);
-    console.error("[bizpilot:auth] email verification failed", {
-      message: error instanceof Error ? error.message : "unknown",
-    });
-    return {
-      status: "error",
-      message: "We could not verify your email right now. Please try again shortly.",
-    };
-  }
-
-  if (!result.ok) {
-    return { status: "error", code: result.code, message: result.message };
-  }
-
-  redirect("/login?verified=1");
-}
-
-export async function resendVerificationAction(
-  _prevState: FormState,
-  formData: FormData,
-): Promise<FormState> {
-  const parsed = resendVerificationSchema.safeParse({
-    email: readString(formData, "email"),
-  });
-  if (!parsed.success) {
-    return {
-      status: "error",
-      message: "Enter a valid email address.",
-      fieldErrors: fieldErrorsFromZod(parsed.error),
-    };
-  }
-
-  try {
-    const adapter = getAuthAdapter();
-    const result = await adapter.resendVerification(parsed.data.email);
-    if (!result.ok) {
-      return {
-        status: "error",
-        code: result.code,
-        message: result.message,
-        fieldErrors: result.fieldErrors,
-        email: parsed.data.email,
-      };
-    }
-    return { status: "success", message: result.message, email: parsed.data.email };
-  } catch (error) {
-    if (isAuthConfigError(error)) return configFailure(error);
-    console.error("[bizpilot:auth] resend verification failed", {
-      message: error instanceof Error ? error.message : "unknown",
-    });
-    return {
-      status: "error",
-      message: "We could not resend the verification email right now. Please try again shortly.",
-    };
-  }
 }

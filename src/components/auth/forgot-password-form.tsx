@@ -16,7 +16,7 @@ export function ForgotPasswordForm() {
   if (state.status === "success") {
     return (
       <div className="space-y-5">
-        <Alert variant="success" title="Check your inbox">
+        <Alert variant="success" title="Reset link requested">
           {state.message}
         </Alert>
         <p className="text-sm leading-relaxed text-slate-600">

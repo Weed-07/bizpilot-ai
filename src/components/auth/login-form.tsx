@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { SubmitButton } from "@/components/ui/submit-button";
 
-export function LoginForm({ next }: { next?: string }) {
+export function LoginForm({ next, defaultEmail }: { next?: string; defaultEmail?: string }) {
   const [state, formAction] = useActionState(loginAction, initialFormState);
   const errors = state.fieldErrors ?? {};
 
@@ -19,16 +19,6 @@ export function LoginForm({ next }: { next?: string }) {
       {state.status === "error" && state.message ? (
         <Alert variant="error" title="Could not sign in">
           <p>{state.message}</p>
-          {state.code === "email_not_verified" && state.email ? (
-            <p className="mt-1">
-              <Link
-                href={`/verify-email?email=${encodeURIComponent(state.email)}`}
-                className="font-semibold underline underline-offset-2"
-              >
-                Resend verification email
-              </Link>
-            </p>
-          ) : null}
         </Alert>
       ) : null}
 
@@ -43,7 +33,7 @@ export function LoginForm({ next }: { next?: string }) {
           autoComplete="email"
           placeholder="you@business.com"
           required
-          defaultValue={state.email ?? ""}
+          defaultValue={state.email ?? defaultEmail ?? ""}
         />
       </Field>
 

@@ -38,7 +38,11 @@ export type SessionInfo = {
 export interface AuthAdapter {
   readonly provider: AuthProviderName;
 
-  signUp(input: { fullName: string; email: string; password: string }): Promise<AuthResult<{ email: string }>>;
+  signUp(input: {
+    fullName: string;
+    email: string;
+    password: string;
+  }): Promise<AuthResult<{ email: string; user?: AuthUser }>>;
   signIn(input: { email: string; password: string }): Promise<AuthResult<{ user: AuthUser }>>;
   signOut(): Promise<void>;
   getCurrentUser(): Promise<AuthUser | null>;
@@ -46,9 +50,6 @@ export interface AuthAdapter {
   requestPasswordReset(email: string): Promise<AuthResult>;
   resetPassword(input: { password: string; token?: string }): Promise<AuthResult>;
   isPasswordResetTokenValid(token: string): Promise<boolean>;
-
-  verifyEmail(token: string): Promise<AuthResult<{ email: string }>>;
-  resendVerification(email: string): Promise<AuthResult>;
 
   changePassword(input: { currentPassword?: string; newPassword: string }): Promise<AuthResult>;
   listSessions(): Promise<SessionInfo[]>;

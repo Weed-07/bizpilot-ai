@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { isAuthConfigError } from "@/lib/auth";
-import { getMembershipsForUser, requireVerifiedUser } from "@/lib/auth/guards";
+import { getMembershipsForUser, requireUser } from "@/lib/auth/guards";
 import { withUserContext } from "@/lib/db/tenant";
 import { deleteBusinessLogo, LogoStorageError, uploadBusinessLogo, type UploadedLogo } from "@/lib/storage";
 import { onboardingSchema } from "@/lib/validation/auth";
@@ -27,7 +27,11 @@ function mapOnboardingError(error: unknown): FormState {
     return { status: "error", code: "not_authenticated", message: "Your session expired. Sign in again." };
   }
   if (message.includes("email_not_verified")) {
-    return { status: "error", code: "email_not_verified", message: "Verify your email before creating a workspace." };
+    return {
+      status: "error",
+      code: "account_not_ready",
+      message: "Your account could not create a workspace yet. Sign in again and retry.",
+    };
   }
   if (code === "22023" || code === "23514" || code === "22P02") {
     return {
@@ -73,7 +77,7 @@ export async function completeOnboardingAction(
     };
   }
 
-  const user = await requireVerifiedUser();
+  const user = await requireUser();
 
   let existing;
   try {

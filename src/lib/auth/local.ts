@@ -1,26 +1,16 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
 import { getSql } from "@/lib/db/client";
-import { isUniqueViolation } from "@/lib/db/tenant";
-import {
-  buildPasswordResetEmail,
-  buildVerificationEmail,
-  isEmailDeliveryConfigured,
-  sendEmail,
-} from "@/lib/email";
 import type { LocalAuthConfig } from "@/lib/env";
 import { hashPassword, verifyPassword } from "./password";
 import {
-  expiryFromNow,
   generateOpaqueToken,
   hashOpaqueToken,
   hashRateLimitKey,
   newId,
-  RESET_TOKEN_TTL_MS,
   SESSION_COOKIE_NAME,
   SESSION_TTL_DAYS,
   sessionExpiry,
-  VERIFICATION_TOKEN_TTL_MS,
 } from "./tokens";
 import type { AuthAdapter, AuthFailure, AuthResult, AuthUser, SessionInfo } from "./types";
 
@@ -50,6 +40,17 @@ type SessionRow = {
   revoked_at: Date | string | null;
 };
 
+type RegisteredAccountRow = {
+  user_id: string;
+  email: string;
+  email_verified_at: Date | string | null;
+  full_name: string;
+  avatar_url: string | null;
+  phone: string | null;
+  locale: string;
+  timezone: string;
+};
+
 type LocalSessionListRow = {
   id: string;
   user_agent: string | null;
@@ -63,8 +64,6 @@ type LocalSessionListRow = {
 const LOGIN_MAX_FAILURES = 8;
 const LOGIN_IP_MAX_FAILURES = 25;
 const LOGIN_WINDOW_SECONDS = 15 * 60;
-const EMAIL_MAX_REQUESTS = 5;
-const EMAIL_WINDOW_SECONDS = 60 * 60;
 
 function toIso(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
@@ -86,10 +85,6 @@ function mapRow(row: Omit<SessionRow, "session_id" | "expires_at" | "revoked_at"
     locale: row.locale,
     timezone: row.timezone,
   };
-}
-
-function isVerified(row: { email_verified_at: Date | string | null }): boolean {
-  return Boolean(row.email_verified_at);
 }
 
 async function requestMeta(): Promise<{ userAgent: string | null; ip: string | null }> {
@@ -153,6 +148,23 @@ export function createLocalAuthAdapter(config: LocalAuthConfig): AuthAdapter {
     return mapRow(row);
   }
 
+  async function startSession(userId: string, meta: { userAgent: string | null; ip: string | null }) {
+    const sql = getSql();
+    const token = generateOpaqueToken();
+    const tokenHash = hashOpaqueToken(token, secret);
+    const expiresAt = sessionExpiry();
+    await sql`
+      select private.local_create_session(
+        ${userId}::uuid,
+        ${tokenHash},
+        ${expiresAt}::timestamptz,
+        ${meta.userAgent}::text,
+        ${meta.ip}::inet
+      )
+    `;
+    await setSessionCookie(token);
+  }
+
   async function recordAttempt(action: string, key: string, success: boolean) {
     const sql = getSql();
     const keyHash = hashRateLimitKey(key, secret);
@@ -172,60 +184,47 @@ export function createLocalAuthAdapter(config: LocalAuthConfig): AuthAdapter {
     provider: "local",
 
     async signUp({ fullName, email, password }) {
-      if (!isEmailDeliveryConfigured()) {
-        return {
-          ok: false,
-          code: "email_not_configured",
-          message:
-            "Email delivery is not configured. Set RESEND_API_KEY and EMAIL_FROM before creating accounts.",
-        };
-      }
-
+      const normalizedEmail = email.trim().toLowerCase();
+      const normalizedName = fullName.trim();
       const userId = newId();
       const passwordHash = await hashPassword(password);
-      const token = generateOpaqueToken();
-      const tokenHash = hashOpaqueToken(token, secret);
-      const expiresAt = expiryFromNow(VERIFICATION_TOKEN_TTL_MS);
       const sql = getSql();
+      const meta = await requestMeta();
 
-      try {
-        await sql`
-          select private.local_register_user(
-            ${userId}::uuid,
-            ${email},
-            ${fullName},
-            ${passwordHash},
-            ${tokenHash},
-            ${expiresAt}::timestamptz
-          )
-        `;
-      } catch (error) {
-        if (isUniqueViolation(error)) {
-          return {
-            ok: false,
-            code: "email_exists",
-            message: "An account with this email already exists. Try signing in.",
-            fieldErrors: { email: "An account with this email already exists." },
-          };
-        }
-        throw error;
-      }
-
-      try {
-        await sendEmail(buildVerificationEmail({ to: email, name: fullName, token }));
+      const rows = await sql<RegisteredAccountRow[]>`
+        select * from private.local_register_user(
+          ${userId}::uuid,
+          ${normalizedEmail},
+          ${normalizedName},
+          ${passwordHash}
+        )
+      `;
+      const row = rows[0];
+      if (!row) {
         return {
-          ok: true,
-          email,
-          message: "Check your email to verify your account, then sign in.",
-        };
-      } catch {
-        return {
-          ok: true,
-          email,
-          message:
-            "Account created, but the verification email could not be sent. Use the resend option to try again.",
+          ok: false,
+          code: "email_exists",
+          message: "An account with this email already exists. Try signing in.",
+          fieldErrors: { email: "An account with this email already exists." },
         };
       }
+
+      await startSession(row.user_id, meta);
+      return {
+        ok: true,
+        email: row.email,
+        user: mapRow({
+          user_id: row.user_id,
+          email: row.email,
+          email_verified_at: row.email_verified_at,
+          full_name: row.full_name,
+          avatar_url: row.avatar_url,
+          phone: row.phone,
+          locale: row.locale,
+          timezone: row.timezone,
+        }),
+        message: "Account created. Redirecting to workspace setup.",
+      };
     },
 
     async signIn({ email, password }) {
@@ -270,30 +269,12 @@ export function createLocalAuthAdapter(config: LocalAuthConfig): AuthAdapter {
         return INVALID_CREDENTIALS;
       }
 
-      if (!isVerified(row)) {
-        return {
-          ok: false,
-          code: "email_not_verified",
-          message: "Verify your email address before signing in.",
-        };
-      }
+      await sql`select private.local_mark_user_verified(${row.user_id}::uuid)`;
 
       await recordAttempt("login", emailKey, true);
       if (ipKey) await recordAttempt("login", ipKey, true);
 
-      const token = generateOpaqueToken();
-      const tokenHash = hashOpaqueToken(token, secret);
-      const expiresAt = sessionExpiry();
-      await sql`
-        select private.local_create_session(
-          ${row.user_id}::uuid,
-          ${tokenHash},
-          ${expiresAt}::timestamptz,
-          ${meta.userAgent}::text,
-          ${meta.ip}::inet
-        )
-      `;
-      await setSessionCookie(token);
+      await startSession(row.user_id, meta);
 
       return {
         ok: true,
@@ -301,7 +282,7 @@ export function createLocalAuthAdapter(config: LocalAuthConfig): AuthAdapter {
         user: mapRow({
           user_id: row.user_id,
           email: row.email,
-          email_verified_at: row.email_verified_at,
+          email_verified_at: row.email_verified_at ?? new Date(),
           full_name: row.full_name,
           avatar_url: row.avatar_url,
           phone: row.phone,
@@ -324,44 +305,12 @@ export function createLocalAuthAdapter(config: LocalAuthConfig): AuthAdapter {
       return loadCurrentUser();
     },
 
-    async requestPasswordReset(email) {
-      const result: AuthResult = {
-        ok: true,
-        message: "If an account exists for that email, we sent a password reset link.",
+    async requestPasswordReset() {
+      return {
+        ok: false,
+        code: "email_not_configured",
+        message: "Password reset email is not available in local mode. Contact your administrator.",
       };
-      if (!isEmailDeliveryConfigured()) {
-        return {
-          ok: false,
-          code: "email_not_configured",
-          message: "Password reset email delivery is not configured. Contact your administrator.",
-        };
-      }
-
-      try {
-        const failures = await countFailures("password_reset", email, EMAIL_WINDOW_SECONDS);
-        if (failures >= EMAIL_MAX_REQUESTS) return result;
-        await recordAttempt("password_reset", email, false);
-      } catch {
-        return result;
-      }
-
-      const sql = getSql();
-      const token = generateOpaqueToken();
-      const tokenHash = hashOpaqueToken(token, secret);
-      const expiresAt = expiryFromNow(RESET_TOKEN_TTL_MS);
-      const created = await sql<{ ok: boolean }[]>`
-        select private.local_request_password_reset(${email}, ${tokenHash}, ${expiresAt}::timestamptz) as ok
-      `;
-      if (created[0]?.ok) {
-        try {
-          await sendEmail(buildPasswordResetEmail({ to: email, name: "there", token }));
-        } catch (error) {
-          console.warn("[bizpilot:auth] password reset email failed", {
-            message: error instanceof Error ? error.message : "unknown",
-          });
-        }
-      }
-      return result;
     },
 
     async resetPassword({ password, token }) {
@@ -396,62 +345,6 @@ export function createLocalAuthAdapter(config: LocalAuthConfig): AuthAdapter {
         select private.local_find_valid_reset_token(${tokenHash}) as valid
       `;
       return Boolean(rows[0]?.valid);
-    },
-
-    async verifyEmail(token) {
-      const tokenHash = hashOpaqueToken(token, secret);
-      const sql = getSql();
-      const rows = await sql<{ user_id: string; email: string }[]>`
-        select * from private.local_consume_email_token(${tokenHash})
-      `;
-      const row = rows[0];
-      if (!row) {
-        return {
-          ok: false,
-          code: "invalid_token",
-          message: "This verification link is invalid or has expired. Request a new one.",
-        };
-      }
-      return { ok: true, email: row.email, message: "Email verified. You can sign in now." };
-    },
-
-    async resendVerification(email) {
-      if (!isEmailDeliveryConfigured()) {
-        return {
-          ok: false,
-          code: "email_not_configured",
-          message: "Email delivery is not configured. Contact your administrator.",
-        };
-      }
-      const result: AuthResult = {
-        ok: true,
-        message: "If that account still needs verification, a new link is on its way.",
-      };
-      try {
-        const failures = await countFailures("verification", email, EMAIL_WINDOW_SECONDS);
-        if (failures >= EMAIL_MAX_REQUESTS) return result;
-        await recordAttempt("verification", email, false);
-      } catch {
-        return result;
-      }
-
-      const token = generateOpaqueToken();
-      const tokenHash = hashOpaqueToken(token, secret);
-      const expiresAt = expiryFromNow(VERIFICATION_TOKEN_TTL_MS);
-      const sql = getSql();
-      const rows = await sql<{ ok: boolean }[]>`
-        select private.local_resend_verification(${email}, ${tokenHash}, ${expiresAt}::timestamptz) as ok
-      `;
-      if (rows[0]?.ok) {
-        try {
-          await sendEmail(buildVerificationEmail({ to: email, name: "there", token }));
-        } catch (error) {
-          console.warn("[bizpilot:auth] verification email failed", {
-            message: error instanceof Error ? error.message : "unknown",
-          });
-        }
-      }
-      return result;
     },
 
     async changePassword({ currentPassword, newPassword }) {

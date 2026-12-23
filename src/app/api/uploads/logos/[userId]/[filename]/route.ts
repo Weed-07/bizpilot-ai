@@ -43,7 +43,7 @@ export async function GET(
   } catch {
     return new NextResponse("Authentication unavailable", { status: 503 });
   }
-  if (!user || !user.emailVerified) {
+  if (!user) {
     return new NextResponse("Unauthorized", { status: 401 });
   }
 

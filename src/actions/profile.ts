@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getAuthAdapter, isAuthConfigError } from "@/lib/auth";
-import { requireVerifiedUser } from "@/lib/auth/guards";
+import { requireUser } from "@/lib/auth/guards";
 import { withUserContext } from "@/lib/db/tenant";
 import { changePasswordSchema, profileSchema } from "@/lib/validation/auth";
 import { fieldErrorsFromZod } from "@/lib/validation/common";
@@ -40,7 +40,7 @@ export async function updateProfileAction(
   }
 
   try {
-    const user = await requireVerifiedUser();
+    const user = await requireUser();
     const input = parsed.data;
     await withUserContext(user.id, async (tx) => {
       await tx`
@@ -85,7 +85,7 @@ export async function changePasswordAction(
   }
 
   try {
-    await requireVerifiedUser();
+    await requireUser();
     const adapter = getAuthAdapter();
     const result = await adapter.changePassword({
       currentPassword: parsed.data.currentPassword,
@@ -118,7 +118,7 @@ export async function revokeOtherSessionsAction(
   _formData: FormData,
 ): Promise<FormState> {
   try {
-    await requireVerifiedUser();
+    await requireUser();
     const adapter = getAuthAdapter();
     const result = await adapter.revokeOtherSessions();
     if (!result.ok) {

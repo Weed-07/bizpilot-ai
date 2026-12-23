@@ -49,12 +49,8 @@ export const resetPasswordSchema = z
     message: "Passwords do not match.",
   });
 
-export const resendVerificationSchema = z.object({
-  email: emailSchema,
-});
-
-export const verifyEmailSchema = z.object({
-  token: z.string().min(16, "Verification link is invalid.").max(512, "Verification link is invalid."),
+export const resetTokenSchema = z.object({
+  token: z.string().min(16, "Reset link is invalid.").max(512, "Reset link is invalid."),
 });
 
 export const profileSchema = z.object({

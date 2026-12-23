@@ -18,7 +18,17 @@ export function RegisterForm() {
     <form action={formAction} noValidate className="space-y-5">
       {state.status === "error" && state.message ? (
         <Alert variant="error" title="Could not create your account">
-          {state.message}
+          <p>{state.message}</p>
+          {state.code === "email_exists" ? (
+            <p className="mt-1">
+              <Link
+                href="/login"
+                className="font-semibold underline underline-offset-2"
+              >
+                Sign in to your existing account
+              </Link>
+            </p>
+          ) : null}
         </Alert>
       ) : null}
 

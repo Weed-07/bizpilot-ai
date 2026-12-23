@@ -80,14 +80,6 @@ export async function requireUser(): Promise<AuthUser> {
   return user;
 }
 
-export async function requireVerifiedUser(): Promise<AuthUser> {
-  const user = await requireUser();
-  if (!user.emailVerified) {
-    redirect(`/verify-email?email=${encodeURIComponent(user.email)}`);
-  }
-  return user;
-}
-
 export async function getMembershipsForUser(userId: string): Promise<MembershipSummary[]> {
   return withUserContext(userId, async (tx) => {
     const rows = await tx<MembershipRow[]>`
@@ -170,7 +162,7 @@ export async function requireBusinessAccess(businessId: string): Promise<{
   user: AuthUser;
   access: BusinessAccess;
 }> {
-  const user = await requireVerifiedUser();
+  const user = await requireUser();
   const access = await getBusinessAccess(user.id, businessId);
   if (!access) notFound();
   return { user, access };

@@ -91,7 +91,7 @@ export default function LandingPage() {
                 </Link>
               </div>
               <ul className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-300">
-                {["Email verification", "Workspace onboarding", "Tenant-isolated data"].map((item) => (
+                {["Instant account setup", "Workspace onboarding", "Tenant-isolated data"].map((item) => (
                   <li key={item} className="flex items-center gap-2">
                     <CheckCircle2 aria-hidden="true" className="h-4 w-4 text-brand-300" />
                     {item}
@@ -116,7 +116,7 @@ export default function LandingPage() {
                   </div>
                   <div className="mt-6 space-y-4">
                     {[
-                      ["Secure account and verified email", true],
+                      ["Secure account and server-side sessions", true],
                       ["Business profile, currency, and plan", true],
                       ["Owner membership and default roles", true],
                       ["Sales, inventory, and AI modules", false],

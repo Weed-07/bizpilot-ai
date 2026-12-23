@@ -120,10 +120,6 @@ export default async function ProfileSettingsPage({
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-slate-500">Email verified</span>
-                <span className="font-semibold text-emerald-700">{user.emailVerified ? "Yes" : "No"}</span>
-              </div>
-              <div className="flex items-center justify-between gap-3">
                 <span className="text-slate-500">Auth provider</span>
                 <span className="font-semibold capitalize text-navy-900">{adapter.provider}</span>
               </div>

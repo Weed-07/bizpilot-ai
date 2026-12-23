@@ -11,7 +11,6 @@ Stage 1 intentionally **does not** include Dashboard metrics, Sales, Inventory, 
 - PostgreSQL via `postgres` (server-only), Supabase-compatible SQL schema + RLS
 - Supabase Auth **or** a built-in secure local auth adapter
 - Zod validation on every server action
-- Resend email delivery in production
 
 ## Security architecture
 
@@ -20,9 +19,9 @@ Stage 1 intentionally **does not** include Dashboard metrics, Sales, Inventory, 
 - **Request context:** each tenant query runs in a transaction that sets `app.current_user_id` from the server-verified session user; RLS helpers read this context.
 - **Auth provider modes:**
   - *Supabase Auth* is selected when both `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are present. Supabase is used for Auth only; application data still goes through the server-side Postgres connection with RLS.
-  - *Local adapter* requires explicit `AUTH_PROVIDER=local`, `DATABASE_URL`, and `AUTH_SECRET`. Passwords use `scrypt` (N=32768, r=8, p=1). Session, reset, and verification tokens are random opaque tokens stored only as HMAC-SHA256 hashes; sessions are `httpOnly`, `SameSite=Lax` cookies. Auth data lives in the `private` schema behind `SECURITY DEFINER` functions with revoked direct privileges. Rate limiting is database-backed.
+  - *Local adapter* requires explicit `AUTH_PROVIDER=local`, `DATABASE_URL`, and `AUTH_SECRET`. Passwords use `scrypt` (N=32768, r=8, p=1). Session and reset tokens are stored only as HMAC-SHA256 hashes; sessions are `httpOnly`, `SameSite=Lax` cookies. Local registration creates accounts with `email_verified_at` set, starts a session immediately, and routes straight to `/onboarding`. Auth data lives in the `private` schema behind `SECURITY DEFINER` functions with revoked direct privileges. Rate limiting is database-backed.
   - If neither is configured, auth pages show a clear configuration error. There is no fake fallback login.
-- **Email:** uses Resend when `RESEND_API_KEY` and `EMAIL_FROM` are set. Outside production, emails are printed to the server console. In production, missing Resend configuration fails clearly and never logs links.
+- **No email verification:** BizPilot AI has no email verification UI, verification tokens, or email delivery integration. `/verify-email` is only a legacy redirect to `/onboarding` (when authenticated) or `/login`.
 - **Logo uploads:** PNG, JPG, or WebP only, ≤ 2 MB, validated by declared type and magic bytes. Supabase mode uploads to Storage using `SUPABASE_SERVICE_ROLE_KEY` (bucket `business-logos`). Local mode stores files under gitignored `var/uploads/logos/` and serves them through an authenticated route.
 - **Validation and states:** all API/form input is validated with Zod. Features include loading skeletons, empty states, error boundaries, and success alerts.
 
@@ -30,7 +29,6 @@ Stage 1 intentionally **does not** include Dashboard metrics, Sales, Inventory, 
 
 - Node.js 20+ (tested on Node 24) and npm
 - PostgreSQL 15+ (local or Supabase-hosted)
-- A Resend account/API key for production email (local development console logs emails)
 
 ## 1. Install dependencies
 
@@ -60,6 +58,7 @@ The SQL migrations are in `supabase/migrations/` and must be applied in filename
 4. `202612230004_tenant_auth_functions.sql` — RLS helpers, private local-auth tables/functions, `create_business_workspace`
 5. `202612230005_rls_and_grants.sql` — enables RLS, policies, and grants for `bizpilot_app`
 6. `202612230006_reference_data.sql` — 30 permission definitions and the Free/Growth/Pro plan catalog
+7. `202612230007_local_auth_verified_registration.sql` — verified local registration, removes unused verification RPCs, and marks existing users verified
 
 Example with psql:
 
@@ -74,16 +73,16 @@ If you use the Supabase CLI with your own linked project, apply the same files a
 ### 2.3 Supabase Auth configuration (Option A only)
 
 - In Supabase Auth URL Configuration, add `<NEXT_PUBLIC_APP_URL>/auth/callback` to Redirect URLs.
-- Email verification and password reset links use the PKCE callback route `/auth/callback`.
+- Password reset links use the PKCE callback route `/auth/callback`.
 - For logo uploads, create a Storage bucket named `business-logos` (or set `SUPABASE_LOGO_BUCKET`). The server uploads with the service-role key and stores the public URL, so make the bucket public-read if you want direct public logo URLs.
 
 ## 3. Configure environment variables
 
 Copy `.env.example` to `.env.local` and fill in the values required for your chosen auth provider.
 
-**Supabase mode:** set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `DATABASE_URL`, `NEXT_PUBLIC_APP_URL`, and optionally `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_LOGO_BUCKET`, Resend variables.
+**Supabase mode:** set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `DATABASE_URL`, `NEXT_PUBLIC_APP_URL`, and optionally `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_LOGO_BUCKET`.
 
-**Local mode:** set `AUTH_PROVIDER=local`, `DATABASE_URL`, `AUTH_SECRET` (32+ random characters), `NEXT_PUBLIC_APP_URL`, and Resend variables for production email.
+**Local mode:** set `AUTH_PROVIDER=local`, `DATABASE_URL`, `AUTH_SECRET` (32+ random characters), and `NEXT_PUBLIC_APP_URL`.
 
 See `.env.example` for all options.
 
@@ -97,12 +96,10 @@ Open `http://localhost:3000`.
 
 ### First-run flow
 
-1. Register at `/register`.
-2. Verify the email via the link (local mode renders a confirmation page; Supabase uses `/auth/callback`).
-3. Sign in at `/login`.
-4. Complete onboarding at `/onboarding`: business name, category, team size, country, city/address, language, currency, timezone, contact info, logo (optional), and plan.
-5. Submitting atomically creates the business, the owner membership, six default roles (Owner, Administrator, Manager, Accountant, Cashier, Viewer), role permissions, the subscription state, and an audit log entry. Idempotency keys prevent duplicate workspaces on retry.
-6. The workspace overview at `/app/[businessId]` shows the business profile, your role, and plan. Profile and security settings are at `/app/[businessId]/settings/profile`.
+1. Register at `/register`. Local mode creates the account already verified, signs the user in immediately, and goes straight to onboarding.
+2. Complete onboarding at `/onboarding`: business name, category, team size, country, city/address, language, currency, timezone, contact info, logo (optional), and plan.
+3. Submitting atomically creates the business, the owner membership, six default roles (Owner, Administrator, Manager, Accountant, Cashier, Viewer), role permissions, the subscription state, and an audit log entry. Idempotency keys prevent duplicate workspaces on retry.
+4. The workspace overview at `/app/[businessId]` shows the business profile, your role, and plan. Profile and security settings are at `/app/[businessId]/settings/profile`.
 
 ## Subscription behavior in Stage 1
 
@@ -125,9 +122,10 @@ npm run typecheck  # TypeScript strict check
 | Route | Purpose |
 | --- | --- |
 | `/` | Public landing page |
-| `/login`, `/register`, `/forgot-password`, `/reset-password`, `/verify-email` | Authentication flows |
-| `/auth/callback` | Supabase PKCE callback for email verification and recovery |
-| `/onboarding` | Authenticated, verified onboarding wizard |
+| `/login`, `/register`, `/forgot-password`, `/reset-password` | Authentication flows |
+| `/verify-email` | Legacy redirect to `/onboarding` or `/login` |
+| `/auth/callback` | Supabase PKCE callback for password recovery |
+| `/onboarding` | Authenticated onboarding wizard |
 | `/app` | Workspace chooser for multi-workspace users |
 | `/app/[businessId]` | Tenant workspace placeholder overview |
 | `/app/[businessId]/settings/profile` | Profile, password, and session management |
