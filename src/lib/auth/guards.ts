@@ -29,6 +29,7 @@ export type BusinessAccess = {
     currency: string;
     country: string;
     language: string;
+    timezone: string;
   };
   membership: {
     id: string;
@@ -61,6 +62,7 @@ type AccessRow = {
   currency: string;
   country: string;
   language: string;
+  timezone: string;
   membership_id: string;
   role_id: string;
   role_key: string;
@@ -113,7 +115,7 @@ export async function getBusinessAccess(
   return withUserContext(userId, async (tx) => {
     const rows = await tx<AccessRow[]>`
       select b.id, b.name, b.slug, b.logo_url, b.category::text as category,
-             b.currency, b.country::text as country, b.language,
+             b.currency, b.country::text as country, b.language, b.timezone,
              bm.id as membership_id, bm.role_id, bm.is_owner,
              r.key as role_key, r.name as role_name,
              (
@@ -144,6 +146,7 @@ export async function getBusinessAccess(
         currency: row.currency,
         country: row.country,
         language: row.language,
+        timezone: row.timezone,
       },
       membership: {
         id: row.membership_id,
@@ -166,6 +169,18 @@ export async function requireBusinessAccess(businessId: string): Promise<{
   const access = await getBusinessAccess(user.id, businessId);
   if (!access) notFound();
   return { user, access };
+}
+
+export async function requireBusinessPermission(
+  businessId: string,
+  permission: string,
+): Promise<{
+  user: AuthUser;
+  access: BusinessAccess;
+}> {
+  const result = await requireBusinessAccess(businessId);
+  if (!result.access.can(permission)) notFound();
+  return result;
 }
 
 export async function getPostAuthDestination(userId: string): Promise<string> {

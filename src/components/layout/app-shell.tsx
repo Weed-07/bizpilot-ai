@@ -4,22 +4,18 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Bot,
   Building2,
   ChevronDown,
   LayoutDashboard,
-  Lock,
   LogOut,
   Menu,
   Package,
   PanelLeftClose,
   PanelLeftOpen,
-  ReceiptText,
   Settings2,
   ShoppingCart,
   UserRound,
   Users,
-  WalletCards,
   X,
 } from "lucide-react";
 import { logoutAction } from "@/actions/auth";
@@ -40,15 +36,29 @@ export type ShellBusiness = {
   currency: string;
 };
 
-const comingSoonNav = [
-  { label: "Dashboard metrics", icon: LayoutDashboard },
-  { label: "Sales", icon: ShoppingCart },
-  { label: "Inventory", icon: Package },
-  { label: "Customers", icon: Users },
-  { label: "Invoices", icon: ReceiptText },
-  { label: "Expenses", icon: WalletCards },
-  { label: "AI Assistant", icon: Bot },
-] as const;
+type NavItem = {
+  label: string;
+  href: string;
+  icon: typeof LayoutDashboard;
+  anyPermission?: string[];
+};
+
+function buildOperationsNav(base: string, isOwner: boolean, permissions: string[]): NavItem[] {
+  const can = (key: string) => isOwner || permissions.includes(key);
+  const items: NavItem[] = [
+    { label: "Dashboard", href: base, icon: LayoutDashboard },
+  ];
+  if (can("sales.view")) {
+    items.push({ label: "Sales", href: `${base}/sales`, icon: ShoppingCart });
+  }
+  if (can("products.view") || can("inventory.view")) {
+    items.push({ label: "Inventory", href: `${base}/inventory`, icon: Package });
+  }
+  if (can("customers.view")) {
+    items.push({ label: "Customers", href: `${base}/customers`, icon: Users });
+  }
+  return items;
+}
 
 function businessInitials(name: string) {
   return initials(name) || "B";
@@ -59,6 +69,7 @@ function SidebarBody({
   business,
   roleName,
   isOwner,
+  permissions,
   collapsed = false,
   mobile = false,
   onNavigate,
@@ -67,14 +78,18 @@ function SidebarBody({
   business: ShellBusiness;
   roleName: string;
   isOwner: boolean;
+  permissions: string[];
   collapsed?: boolean;
   mobile?: boolean;
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
   const base = `/app/${business.id}`;
+  const operationsNav = buildOperationsNav(base, isOwner, permissions);
   const overviewActive = pathname === base;
   const profileActive = pathname.startsWith(`${base}/settings/profile`);
+  const businessActive = pathname.startsWith(`${base}/settings/business`);
+  const canManageBusiness = isOwner || permissions.includes("business.manage");
 
   return (
     <>
@@ -125,28 +140,49 @@ function SidebarBody({
       </div>
 
       <nav aria-label="Workspace navigation" className={cn("flex-1 overflow-y-auto py-4", collapsed ? "px-2" : "px-3")}>
+        {!collapsed ? (
+          <div className="mb-2 px-3">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Operations</p>
+          </div>
+        ) : null}
         <ul className="space-y-1">
-          <li>
-            <Link
-              href={base}
-              onClick={onNavigate}
-              aria-current={overviewActive ? "page" : undefined}
-              title={collapsed ? "Workspace overview" : undefined}
-              className={cn(
-                "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition",
-                collapsed && "justify-center px-2",
-                overviewActive
-                  ? "bg-white/10 text-white"
-                  : "text-slate-300 hover:bg-white/[0.06] hover:text-white",
-              )}
-            >
-              {overviewActive ? (
-                <span aria-hidden="true" className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand-400" />
-              ) : null}
-              <LayoutDashboard aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
-              {!collapsed ? <span>Workspace overview</span> : <span className="sr-only">Workspace overview</span>}
-            </Link>
-          </li>
+          {operationsNav.map((item) => {
+            const active = item.href === base ? overviewActive : pathname.startsWith(item.href);
+            return (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  onClick={onNavigate}
+                  aria-current={active ? "page" : undefined}
+                  title={collapsed ? item.label : undefined}
+                  className={cn(
+                    "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition",
+                    collapsed && "justify-center px-2",
+                    active
+                      ? "bg-white/10 text-white"
+                      : "text-slate-300 hover:bg-white/[0.06] hover:text-white",
+                  )}
+                >
+                  {active ? (
+                    <span aria-hidden="true" className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand-400" />
+                  ) : null}
+                  <item.icon aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
+                  {!collapsed ? <span className="truncate">{item.label}</span> : <span className="sr-only">{item.label}</span>}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+
+        {!collapsed ? (
+          <div className="mt-7 px-3">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Account</p>
+          </div>
+        ) : (
+          <div aria-hidden="true" className="mx-2 my-5 h-px bg-white/10" />
+        )}
+
+        <ul className={cn("mt-2 space-y-1", collapsed && "mt-3")}>
           <li>
             <Link
               href={`${base}/settings/profile`}
@@ -168,44 +204,33 @@ function SidebarBody({
               {!collapsed ? <span>Profile &amp; security</span> : <span className="sr-only">Profile &amp; security</span>}
             </Link>
           </li>
-        </ul>
-
-        {!collapsed ? (
-          <div className="mt-7 px-3">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">
-              Operations · Stage 2
-            </p>
-          </div>
-        ) : (
-          <div aria-hidden="true" className="mx-2 my-5 h-px bg-white/10" />
-        )}
-
-        <ul className={cn("mt-2 space-y-1", collapsed && "mt-3")}>
-          {comingSoonNav.map((item) => (
-            <li key={item.label}>
-              <div
-                aria-disabled="true"
-                title={collapsed ? `${item.label} — coming in Stage 2` : undefined}
+          {canManageBusiness ? (
+            <li>
+              <Link
+                href={`${base}/settings/business`}
+                onClick={onNavigate}
+                aria-current={businessActive ? "page" : undefined}
+                title={collapsed ? "Business settings" : undefined}
                 className={cn(
-                  "flex cursor-not-allowed items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-400/80",
+                  "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition",
                   collapsed && "justify-center px-2",
+                  businessActive
+                    ? "bg-white/10 text-white"
+                    : "text-slate-300 hover:bg-white/[0.06] hover:text-white",
                 )}
               >
-                <item.icon aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
+                {businessActive ? (
+                  <span aria-hidden="true" className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand-400" />
+                ) : null}
+                <Settings2 aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
                 {!collapsed ? (
-                  <>
-                    <span className="flex-1 truncate">{item.label}</span>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-white/10 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
-                      <Lock aria-hidden="true" className="h-2.5 w-2.5" />
-                      Soon
-                    </span>
-                  </>
+                  <span>Business settings</span>
                 ) : (
-                  <span className="sr-only">{item.label} — coming in Stage 2</span>
+                  <span className="sr-only">Business settings</span>
                 )}
-              </div>
+              </Link>
             </li>
-          ))}
+          ) : null}
         </ul>
       </nav>
 
@@ -239,7 +264,7 @@ function SidebarBody({
           </div>
         ) : (
           <p className={cn("px-3 text-[11px] leading-relaxed text-slate-500", collapsed && "sr-only")}>
-            Stage 1 foundation · Tenant-isolated workspace
+            BizPilot AI · Tenant-isolated workspace
           </p>
         )}
       </div>
@@ -252,6 +277,7 @@ export function AppShell({
   business,
   roleName,
   isOwner,
+  permissions,
   workspaceCount,
   children,
 }: {
@@ -259,6 +285,7 @@ export function AppShell({
   business: ShellBusiness;
   roleName: string;
   isOwner: boolean;
+  permissions: string[];
   workspaceCount: number;
   children: ReactNode;
 }) {
@@ -320,6 +347,7 @@ export function AppShell({
           business={business}
           roleName={roleName}
           isOwner={isOwner}
+          permissions={permissions}
           collapsed={collapsed}
         />
         <div className="border-t border-white/10 p-3">
@@ -362,6 +390,7 @@ export function AppShell({
               business={business}
               roleName={roleName}
               isOwner={isOwner}
+              permissions={permissions}
               mobile
               onNavigate={() => setMobileOpen(false)}
             />

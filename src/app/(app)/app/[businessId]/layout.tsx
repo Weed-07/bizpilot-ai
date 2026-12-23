@@ -56,6 +56,7 @@ export default async function BusinessLayout({
       }}
       roleName={access.membership.roleName}
       isOwner={access.membership.isOwner}
+      permissions={access.permissions}
       workspaceCount={workspaceCount}
     >
       {children}

@@ -1,8 +1,15 @@
-# BizPilot AI — Stage 1
+# BizPilot AI — Stage 2
 
-Stage 1 is the secure foundation for BizPilot AI: a branded responsive shell, multi-tenant PostgreSQL schema with Row Level Security, complete authentication and account recovery, and an atomic business onboarding flow.
+BizPilot AI is a multi-tenant business operations workspace built on Next.js 15, React 19, TypeScript, Tailwind CSS, and PostgreSQL with Row Level Security.
 
-Stage 1 intentionally **does not** include Dashboard metrics, Sales, Inventory, or AI feature screens. The workspace overview is a placeholder that explains what is coming in Stage 2. No demo users, businesses, or transactions are seeded.
+Stage 1 delivered the secure foundation: branded responsive shell, tenant-isolated SQL schema + RLS, authentication/account recovery, and atomic onboarding. Stage 2 adds real database-backed operations:
+
+- **Dashboard & analytics:** 8 live KPI cards, Recharts visuals (sales performance, six-month revenue trend, expenses vs revenue, best sellers, sales by category), recent transactions, alerts (low stock, unpaid invoices, recent orders, unusual sales movement, pending tasks), timezone-aware date filters (today, yesterday, last 7/30 days, this month, custom), and business tasks.
+- **Sales:** multi-item sales with server-calculated totals/tax/discounts, configurable payment methods, unique references, idempotency keys, atomic stock decrement + movement records, printable receipt, searchable/filterable history, and permission-gated edit/void with stock reconciliation and append-only audit logs.
+- **Inventory:** product CRUD/archive/delete with image upload, categories, suppliers, stock purchases, movement history, stock adjustment alerts, and read-only inventory intelligence (restock suggestions, fast movers, declining demand, overstock, projected future needs) exposed via UI and `GET /api/businesses/[businessId]/inventory/intelligence`.
+- **CRM:** customer profiles with contacts, reference code, registration date, purchase history, outstanding balances, notes, interactions, segmentation, and CSV export (`GET /api/businesses/[businessId]/customers/export`).
+
+No demo users, businesses, products, customers, or transactions are seeded.
 
 ## Stack
 
@@ -59,6 +66,9 @@ The SQL migrations are in `supabase/migrations/` and must be applied in filename
 5. `202612230005_rls_and_grants.sql` — enables RLS, policies, and grants for `bizpilot_app`
 6. `202612230006_reference_data.sql` — 30 permission definitions and the Free/Growth/Pro plan catalog
 7. `202612230007_local_auth_verified_registration.sql` — verified local registration, removes unused verification RPCs, and marks existing users verified
+8. `20261223120000_local_auth_functions.sql`, `20261223130000_fix_local_auth.sql`, `20261223140000_stage2_operations.sql` — local auth helpers and Stage 2 schema/RLS additions (`products.quantity`/`image_url`, movement `sign`, customer references/interactions, sales idempotency, stock purchases, tasks, payment method settings, audit log inserts)
+
+Stage 2 product images reuse the same validation rules as logos (PNG/JPG/WebP, ≤ 2 MB). Local mode stores them under gitignored `var/uploads/products/[businessId]/` and serves them through `/api/uploads/products/[businessId]/[filename]`; Supabase mode uses the optional `product-images` bucket.
 
 Example with psql:
 
@@ -127,9 +137,16 @@ npm run typecheck  # TypeScript strict check
 | `/auth/callback` | Supabase PKCE callback for password recovery |
 | `/onboarding` | Authenticated onboarding wizard |
 | `/app` | Workspace chooser for multi-workspace users |
-| `/app/[businessId]` | Tenant workspace placeholder overview |
+| `/app/[businessId]` | Live operations dashboard |
+| `/app/[businessId]/sales`, `/sales/new`, `/sales/[saleId]`, `/sales/[saleId]/receipt` | Sales history, recording, detail/edit/void, printable receipt |
+| `/app/[businessId]/inventory`, `/new`, `/[productId]`, `/categories`, `/suppliers`, `/purchases`, `/movements`, `/intelligence` | Products, categories, suppliers, purchases, movement history, inventory intelligence |
+| `/app/[businessId]/customers`, `/new`, `/[customerId]` | Customer list/segmentation, create profile, profile/history/interactions |
 | `/app/[businessId]/settings/profile` | Profile, password, and session management |
+| `/app/[businessId]/settings/business` | Business payment method configuration and workspace profile |
+| `/api/businesses/[businessId]/inventory/intelligence` | Auth-gated read-only inventory intelligence JSON |
+| `/api/businesses/[businessId]/customers/export` | Auth-gated customers CSV export |
 | `/api/uploads/logos/[userId]/[filename]` | Auth-gated local logo file serving |
+| `/api/uploads/products/[businessId]/[filename]` | Auth-gated local product image serving |
 
 ## Database schema overview
 
