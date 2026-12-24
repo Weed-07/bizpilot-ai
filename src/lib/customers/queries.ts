@@ -162,7 +162,7 @@ async function loadCustomerRows(
       left join invoice_payments ip on ip.invoice_id = i.id
       where i.business_id = ${businessId}::uuid
         and i.sale_id is null
-        and i.status in ('sent', 'partially_paid', 'overdue')
+        and i.status::text not in ('draft', 'cancelled', 'void', 'paid')
       group by i.customer_id
     ),
     interaction_counts as (
@@ -375,7 +375,7 @@ export async function getCustomerDetail(
           total,
           paid,
           balance:
-            invoice.status === "paid" || invoice.status === "void"
+            invoice.status === "paid" || invoice.status === "void" || invoice.status === "cancelled" || invoice.status === "draft"
               ? 0
               : Math.max(0, Math.round((total - paid) * 100) / 100),
         };

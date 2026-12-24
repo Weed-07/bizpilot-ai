@@ -562,7 +562,7 @@ export async function getDashboardData(
           left join invoice_payments p on p.invoice_id = i.id
           where i.business_id = ${businessId}::uuid
             and i.sale_id is null
-            and i.status in ('sent', 'partially_paid', 'overdue')
+            and i.status::text not in ('draft', 'cancelled', 'void', 'paid')
           group by i.customer_id
         ),
         all_balances as (
@@ -639,7 +639,7 @@ export async function getDashboardData(
         join public.customers c
           on c.id = i.customer_id and c.business_id = i.business_id
         where i.business_id = ${businessId}::uuid
-          and i.status in ('sent', 'partially_paid', 'overdue')
+          and i.status::text not in ('draft', 'cancelled', 'void', 'paid')
           and i.total > coalesce((
             select sum(p.amount) from public.payments p
             where p.business_id = i.business_id and p.invoice_id = i.id
@@ -692,7 +692,7 @@ export async function getDashboardData(
         severity: invoice.dueDate < todayDate ? "critical" : "warning",
         title: `Invoice ${invoice.invoiceNumber} is unpaid`,
         detail: `${invoice.customerName} · ${invoice.balance.toFixed(2)} outstanding · due ${invoice.dueDate}`,
-        href: `/app/${businessId}/customers`,
+        href: `/app/${businessId}/invoices/${invoice.id}`,
       });
     }
     for (const order of recentOrders.slice(0, 3)) {

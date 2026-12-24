@@ -4,18 +4,22 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BarChart3,
   Building2,
   ChevronDown,
+  FileText,
   LayoutDashboard,
   LogOut,
   Menu,
   Package,
   PanelLeftClose,
   PanelLeftOpen,
+  ReceiptText,
   Settings2,
   ShoppingCart,
   UserRound,
   Users,
+  Wallet,
   X,
 } from "lucide-react";
 import { logoutAction } from "@/actions/auth";
@@ -51,11 +55,29 @@ function buildOperationsNav(base: string, isOwner: boolean, permissions: string[
   if (can("sales.view")) {
     items.push({ label: "Sales", href: `${base}/sales`, icon: ShoppingCart });
   }
+  if (can("invoices.view")) {
+    items.push({ label: "Invoices", href: `${base}/invoices`, icon: FileText });
+  }
+  if (can("payments.view")) {
+    items.push({ label: "Payments", href: `${base}/payments`, icon: Wallet });
+  }
+  if (can("expenses.view")) {
+    items.push({ label: "Expenses", href: `${base}/expenses`, icon: ReceiptText });
+  }
   if (can("products.view") || can("inventory.view")) {
     items.push({ label: "Inventory", href: `${base}/inventory`, icon: Package });
   }
   if (can("customers.view")) {
     items.push({ label: "Customers", href: `${base}/customers`, icon: Users });
+  }
+  if (
+    can("sales.view") ||
+    can("expenses.view") ||
+    can("invoices.view") ||
+    can("products.view") ||
+    can("customers.view")
+  ) {
+    items.push({ label: "Reports", href: `${base}/reports`, icon: BarChart3 });
   }
   return items;
 }
