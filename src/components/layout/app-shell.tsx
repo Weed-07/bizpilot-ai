@@ -5,11 +5,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BarChart3,
+  Bot,
   Building2,
   ChevronDown,
   FileText,
   LayoutDashboard,
   LogOut,
+  Megaphone,
   Menu,
   Package,
   PanelLeftClose,
@@ -78,6 +80,10 @@ function buildOperationsNav(base: string, isOwner: boolean, permissions: string[
     can("customers.view")
   ) {
     items.push({ label: "Reports", href: `${base}/reports`, icon: BarChart3 });
+  }
+  if (can("ai.use")) {
+    items.push({ label: "AI Assistant", href: `${base}/ai-assistant`, icon: Bot });
+    items.push({ label: "Marketing", href: `${base}/marketing`, icon: Megaphone });
   }
   return items;
 }
