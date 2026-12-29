@@ -14,7 +14,10 @@ export async function POST(
 ) {
   const { businessId } = await context.params;
   try {
-    const ctx = await requireAiRouteContext(businessId);
+    const ctx = await requireAiRouteContext(businessId, {
+      anyFeature: ["advanced_ai"],
+      consume: true,
+    });
     if (!ctx.ok) return ctx.response;
     const limited = enforceAiRateLimit("marketing", ctx.user.id, businessId);
     if (limited) return limited;

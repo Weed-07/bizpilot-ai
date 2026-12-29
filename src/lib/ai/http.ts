@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { isAuthConfigError } from "@/lib/auth";
 import { getBusinessAccess, getCurrentUser, type BusinessAccess } from "@/lib/auth/guards";
 import type { AuthUser } from "@/lib/auth/types";
+import { checkAiQuota, getEffectivePlan, planHasFeature } from "@/lib/billing/plans";
 import { UUID_REGEX } from "@/lib/validation/common";
 import { checkAiRateLimit, type AiRateLimitScope } from "./rate-limit";
 
@@ -10,7 +11,17 @@ export type AiRouteContext =
   | { ok: true; user: AuthUser; access: BusinessAccess }
   | { ok: false; response: NextResponse };
 
-export async function requireAiRouteContext(businessId: string): Promise<AiRouteContext> {
+export type AiRouteOptions = {
+  /** At least one of these plan feature flags must be enabled. */
+  anyFeature?: string[];
+  /** Consume AI quota (chat, marketing generation, AI actions). */
+  consume?: boolean;
+};
+
+export async function requireAiRouteContext(
+  businessId: string,
+  options: AiRouteOptions = {},
+): Promise<AiRouteContext> {
   if (!UUID_REGEX.test(businessId)) {
     return { ok: false, response: NextResponse.json({ error: "Invalid business." }, { status: 400 }) };
   }
@@ -32,6 +43,51 @@ export async function requireAiRouteContext(businessId: string): Promise<AiRoute
         ),
       };
     }
+
+    const effective = await getEffectivePlan(user.id, businessId);
+    if (!effective || !effective.isEffective) {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          {
+            error:
+              "AI tools are unavailable because this workspace has no active plan. Choose a plan in Subscription settings.",
+            code: "plan_required",
+          },
+          { status: 403 },
+        ),
+      };
+    }
+
+    if (options.anyFeature && options.anyFeature.length > 0) {
+      const allowed = options.anyFeature.some((feature) => planHasFeature(effective.plan, feature));
+      if (!allowed) {
+        return {
+          ok: false,
+          response: NextResponse.json(
+            {
+              error: `Your ${effective.plan.name} plan does not include this AI feature. Upgrade in Subscription settings.`,
+              code: "plan_feature",
+            },
+            { status: 403 },
+          ),
+        };
+      }
+    }
+
+    if (options.consume) {
+      const quota = await checkAiQuota(user.id, businessId);
+      if (!quota.allowed) {
+        return {
+          ok: false,
+          response: NextResponse.json(
+            { error: quota.message ?? "AI usage limit reached.", code: "ai_quota_exceeded" },
+            { status: 402 },
+          ),
+        };
+      }
+    }
+
     return { ok: true, user, access };
   } catch (error) {
     if (isAuthConfigError(error)) {

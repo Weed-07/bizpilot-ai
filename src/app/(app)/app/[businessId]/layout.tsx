@@ -7,6 +7,12 @@ import {
   type BusinessAccess,
 } from "@/lib/auth/guards";
 import type { AuthUser } from "@/lib/auth/types";
+import {
+  getUnreadNotificationCount,
+  listNotifications,
+} from "@/lib/notifications/queries";
+import { isPlatformAdminUser } from "@/lib/platform/authorization";
+import { countMyPendingInvitations } from "@/lib/team/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +51,28 @@ export default async function BusinessLayout({
     workspaceCount = 1;
   }
 
+  const canViewNotifications = access.can("notifications.view");
+  const [unreadCount, recentNotifications, pendingInvitationCount, isPlatformAdmin] =
+    await Promise.all([
+      canViewNotifications
+        ? getUnreadNotificationCount(user.id, businessId).catch(() => 0)
+        : Promise.resolve(0),
+      canViewNotifications
+        ? listNotifications(user.id, businessId, { limit: 8 }).catch(() => [])
+        : Promise.resolve([]),
+      countMyPendingInvitations(user.id),
+      isPlatformAdminUser(user.id).catch(() => false),
+    ]);
+
+  const notificationItems = recentNotifications.map((item) => ({
+    id: item.id,
+    type: item.type,
+    title: item.title,
+    body: item.body,
+    readAt: item.readAt ? new Date(item.readAt).toISOString() : null,
+    createdAt: new Date(item.createdAt).toISOString(),
+  }));
+
   return (
     <AppShell
       user={{ fullName: user.fullName, email: user.email, avatarUrl: user.avatarUrl }}
@@ -58,6 +86,9 @@ export default async function BusinessLayout({
       isOwner={access.membership.isOwner}
       permissions={access.permissions}
       workspaceCount={workspaceCount}
+      notifications={{ unreadCount, items: notificationItems }}
+      pendingInvitationCount={pendingInvitationCount}
+      isPlatformAdmin={isPlatformAdmin}
     >
       {children}
     </AppShell>

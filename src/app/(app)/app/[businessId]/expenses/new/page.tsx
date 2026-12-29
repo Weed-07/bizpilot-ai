@@ -3,9 +3,11 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { createExpenseAction } from "@/actions/expenses";
 import { ExpenseForm } from "@/components/expenses/expense-form";
+import { PlanFeatureUpsell } from "@/components/billing/plan-feature-upsell";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { requireBusinessAccess } from "@/lib/auth/guards";
+import { hasActivePlanFeature } from "@/lib/billing/plans";
 import { todayInTimeZone } from "@/lib/date-range";
 import { listExpenseCategories } from "@/lib/expenses/queries";
 
@@ -26,6 +28,17 @@ export default async function NewExpensePage({ params }: { params: Promise<{ bus
             Back to expenses
           </Link>
         }
+      />
+    );
+  }
+  if (!(await hasActivePlanFeature(user.id, businessId, "expenses"))) {
+    return (
+      <PlanFeatureUpsell
+        businessId={businessId}
+        title="Expenses are not included in your current plan"
+        description="Upgrade to the Business plan or higher to record and track expenses for this workspace."
+        planHint="Included with Business and Premium plans."
+        canViewBilling={access.can("billing.view")}
       />
     );
   }

@@ -5,7 +5,9 @@ import { createInvoiceAction } from "@/actions/invoices";
 import { InvoiceForm } from "@/components/invoices/invoice-form";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { PlanFeatureUpsell } from "@/components/billing/plan-feature-upsell";
 import { requireBusinessAccess } from "@/lib/auth/guards";
+import { hasActivePlanFeature } from "@/lib/billing/plans";
 import { addDaysToDateString, todayInTimeZone } from "@/lib/date-range";
 import { listInvoiceFormOptions } from "@/lib/invoices/queries";
 
@@ -29,6 +31,18 @@ export default async function NewInvoicePage({ params }: { params: Promise<{ bus
       />
     );
   }
+  if (!(await hasActivePlanFeature(user.id, businessId, "invoices"))) {
+    return (
+      <PlanFeatureUpsell
+        businessId={businessId}
+        title="Invoices are not included in your current plan"
+        description="Upgrade to the Business plan or higher to create and send invoices for this workspace."
+        planHint="Included with Business and Premium plans."
+        canViewBilling={access.can("billing.view")}
+      />
+    );
+  }
+
   const { products, customers } = await listInvoiceFormOptions(user.id, businessId);
   const today = todayInTimeZone(access.business.timezone);
   const due = addDaysToDateString(today, 14);

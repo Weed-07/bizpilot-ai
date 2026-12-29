@@ -4,12 +4,14 @@ import { redirect } from "next/navigation";
 import { ArrowRight, Building2, ShieldCheck } from "lucide-react";
 import { ConfigErrorPanel } from "@/components/auth/config-error";
 import { BrandLogo } from "@/components/brand/logo";
+import { AcceptInvitationButton } from "@/components/team/accept-invitation-button";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { isAuthConfigError } from "@/lib/auth";
 import { getMembershipsForUser, requireUser } from "@/lib/auth/guards";
-import { initials } from "@/lib/utils";
+import { listMyPendingInvitations } from "@/lib/team/queries";
+import { formatDate, initials } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Choose a workspace" };
@@ -29,9 +31,14 @@ export default async function WorkspacesPage() {
     throw error;
   }
 
-  const memberships = await getMembershipsForUser(user.id);
-  if (memberships.length === 0) redirect("/onboarding");
-  if (memberships.length === 1) redirect(`/app/${memberships[0].businessId}`);
+  const [memberships, invitations] = await Promise.all([
+    getMembershipsForUser(user.id),
+    listMyPendingInvitations(user.id),
+  ]);
+  if (memberships.length === 0 && invitations.length === 0) redirect("/onboarding");
+  if (memberships.length === 1 && invitations.length === 0) {
+    redirect(`/app/${memberships[0].businessId}`);
+  }
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -51,6 +58,35 @@ export default async function WorkspacesPage() {
             Your account belongs to more than one workspace. Access is checked on the server for every workspace.
           </p>
         </div>
+
+        {invitations.length > 0 ? (
+          <Card className="mt-8">
+            <CardHeader>
+              <CardTitle className="text-base">Pending team invitations</CardTitle>
+              <CardDescription>
+                You have been invited to join the workspaces below. Accepting adds you with the assigned
+                role.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {invitations.map((invitation) => (
+                <div
+                  key={invitation.invitationId}
+                  className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-navy-900">{invitation.businessName}</p>
+                    <p className="mt-0.5 text-xs text-slate-600">
+                      Role: {invitation.roleName} · Invited by {invitation.invitedByName} · Expires{" "}
+                      {formatDate(invitation.expiresAt)}
+                    </p>
+                  </div>
+                  <AcceptInvitationButton invitationId={invitation.invitationId} />
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        ) : null}
 
         <div className="mt-8 grid gap-4 sm:grid-cols-2">
           {memberships.map((membership) => (
@@ -95,11 +131,16 @@ export default async function WorkspacesPage() {
             <EmptyState
               icon={<Building2 aria-hidden="true" className="h-5 w-5" />}
               title="Need another workspace?"
-              description="Additional businesses and team invitations are planned for a later stage."
+              description="Team invitations can be accepted above, and workspace owners can invite staff from Team settings."
               action={
-                <Link href="/" className={buttonVariants({ variant: "outline", size: "sm" })}>
-                  Back to home
-                </Link>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Link href="/invitations" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                    View invitations
+                  </Link>
+                  <Link href="/" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+                    Back to home
+                  </Link>
+                </div>
               }
             />
           </CardContent>

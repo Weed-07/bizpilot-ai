@@ -71,6 +71,14 @@ async function readUploadedImage(
 }
 
 function mapInventoryError(error: unknown, duplicateMessage: string): FormState {
+  if (error instanceof Error && error.message.includes("product_plan_limit")) {
+    return {
+      status: "error",
+      code: "plan_limit",
+      message:
+        "Your current plan's product limit has been reached. Archive unused products or upgrade your plan in Subscription settings.",
+    };
+  }
   if (typeof error === "object" && error !== null && "code" in error) {
     const code = String((error as { code?: unknown }).code ?? "");
     if (code === "23505") {
@@ -178,6 +186,20 @@ export async function createProductAction(
           });
         }
       }
+      const limitRows = await tx<Array<{ limit: number; used: number }>>`
+        select
+          public.get_plan_limit(${access.business.id}::uuid, 'max_products') as "limit",
+          (select count(*)::int from public.products p where p.business_id = ${access.business.id}::uuid) as used
+      `;
+      const productLimit = Number(limitRows[0]?.limit ?? 0);
+      const productUsed = Number(limitRows[0]?.used ?? 0);
+      if (productLimit > 0 && productUsed >= productLimit) {
+        throw new ActionError(
+          `Your plan allows up to ${productLimit} products and you currently have ${productUsed}. Upgrade your plan in Subscription settings to add more.`,
+          { code: "plan_limit" },
+        );
+      }
+
       const openingQty = input.trackInventory ? input.quantity : 0;
       const rows = await tx<{ id: string }[]>`
         insert into public.products (

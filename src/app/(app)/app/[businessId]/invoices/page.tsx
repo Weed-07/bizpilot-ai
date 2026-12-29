@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AlertTriangle, FileText, Plus, Search } from "lucide-react";
 import { InvoiceStatusBadge } from "@/components/invoices/status-badge";
+import { PlanFeatureUpsell } from "@/components/billing/plan-feature-upsell";
 import { Alert } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Select } from "@/components/ui/input";
 import { requireBusinessAccess } from "@/lib/auth/guards";
+import { hasActivePlanFeature } from "@/lib/billing/plans";
 import { todayInTimeZone } from "@/lib/date-range";
 import { INVOICE_STATUSES, getInvoiceSummary, listInvoices } from "@/lib/invoices/queries";
 import { cn, formatAmount, formatDate } from "@/lib/utils";
@@ -36,6 +38,18 @@ export default async function InvoicesPage({
       <EmptyState
         title="Invoices unavailable"
         description="Your role does not include permission to view invoices in this workspace."
+      />
+    );
+  }
+
+  if (!(await hasActivePlanFeature(user.id, businessId, "invoices"))) {
+    return (
+      <PlanFeatureUpsell
+        businessId={businessId}
+        title="Invoices are not included in your current plan"
+        description="Your current plan does not include the invoices feature. Any previously recorded invoices are safely preserved and remain accessible once your workspace has an active plan with invoices."
+        planHint="Included with Business and Premium plans."
+        canViewBilling={access.can("billing.view")}
       />
     );
   }

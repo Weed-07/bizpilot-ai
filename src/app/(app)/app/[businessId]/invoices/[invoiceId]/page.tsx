@@ -16,11 +16,13 @@ import {
   ShareInvoiceButton,
 } from "@/components/invoices/invoice-actions";
 import { InvoiceStatusBadge } from "@/components/invoices/status-badge";
+import { PlanFeatureUpsell } from "@/components/billing/plan-feature-upsell";
 import { Alert } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { requireBusinessAccess } from "@/lib/auth/guards";
+import { hasActivePlanFeature } from "@/lib/billing/plans";
 import { todayInTimeZone } from "@/lib/date-range";
 import { getEnabledPaymentMethodsForBusiness, getInvoiceDetail } from "@/lib/invoices/queries";
 import { paymentMethodLabel } from "@/lib/operations";
@@ -51,6 +53,17 @@ export default async function InvoiceDetailPage({
     );
   }
   if (!UUID_REGEX.test(invoiceId)) notFound();
+  if (!(await hasActivePlanFeature(user.id, businessId, "invoices"))) {
+    return (
+      <PlanFeatureUpsell
+        businessId={businessId}
+        title="Invoices are not included in your current plan"
+        description="This invoice is safely preserved. Upgrade to an active Business or Premium plan to view and manage invoices again."
+        planHint="Included with Business and Premium plans."
+        canViewBilling={access.can("billing.view")}
+      />
+    );
+  }
   const today = todayInTimeZone(access.business.timezone);
   const detail = await getInvoiceDetail(user.id, businessId, invoiceId, today);
   if (!detail) notFound();

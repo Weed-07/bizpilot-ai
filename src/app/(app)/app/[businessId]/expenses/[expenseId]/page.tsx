@@ -5,11 +5,13 @@ import { ArrowLeft, ExternalLink, Receipt } from "lucide-react";
 import { updateExpenseAction } from "@/actions/expenses";
 import { ArchiveExpenseForm, DeleteExpenseForm } from "@/components/expenses/expense-actions";
 import { ExpenseForm } from "@/components/expenses/expense-form";
+import { PlanFeatureUpsell } from "@/components/billing/plan-feature-upsell";
 import { Alert } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { requireBusinessAccess } from "@/lib/auth/guards";
+import { hasActivePlanFeature } from "@/lib/billing/plans";
 import { todayInTimeZone } from "@/lib/date-range";
 import { getExpenseDetail, listExpenseCategories } from "@/lib/expenses/queries";
 import { paymentMethodLabel } from "@/lib/operations";
@@ -39,6 +41,17 @@ export default async function ExpenseDetailPage({
     );
   }
   if (!UUID_REGEX.test(expenseId)) notFound();
+  if (!(await hasActivePlanFeature(user.id, businessId, "expenses"))) {
+    return (
+      <PlanFeatureUpsell
+        businessId={businessId}
+        title="Expenses are not included in your current plan"
+        description="This expense is safely preserved. Upgrade to an active Business or Premium plan to view and manage expense records again."
+        planHint="Included with Business and Premium plans."
+        canViewBilling={access.can("billing.view")}
+      />
+    );
+  }
   const expense = await getExpenseDetail(user.id, businessId, expenseId);
   if (!expense) notFound();
   const currency = access.business.currency.trim();

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireBusinessAccess } from "@/lib/auth/guards";
 import { writeAuditLog } from "@/lib/audit";
+import { hasActivePlanFeature } from "@/lib/billing/plans";
 import { withUserContext, type DbTransaction } from "@/lib/db/tenant";
 import { LogoStorageError } from "@/lib/storage";
 import {
@@ -100,6 +101,14 @@ function mapExpenseError(error: unknown, fallback: string): FormState {
         code: "reference",
       };
     }
+    if (code === "42501") {
+      return {
+        status: "error",
+        code: "forbidden",
+        message:
+          "This change was blocked by workspace permissions or your current subscription plan's feature access. Check your plan in Subscription settings.",
+      };
+    }
   }
   return toErrorFormState(error, fallback, "expenses");
 }
@@ -128,6 +137,14 @@ export async function createExpenseAction(
       status: "error",
       code: "forbidden",
       message: "You do not have permission to record expenses in this workspace.",
+    };
+  }
+  if (!(await hasActivePlanFeature(user.id, access.business.id, "expenses"))) {
+    return {
+      status: "error",
+      code: "plan_feature",
+      message:
+        "Expenses are not included in your current plan. Upgrade to the Business plan or higher in Subscription settings to track expenses.",
     };
   }
   const parsed = expenseSchema.safeParse(readExpenseForm(formData));

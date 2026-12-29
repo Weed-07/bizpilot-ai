@@ -8,6 +8,7 @@ import {
 } from "@/lib/ai/conversations";
 import { enforceAiRateLimit, firstIssue, readJsonBody, requireAiRouteContext } from "@/lib/ai/http";
 import { AiToolError } from "@/lib/ai/tools";
+import { recordPlatformError } from "@/lib/platform/errors";
 import { aiChatSchema } from "@/lib/validation/ai";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,10 @@ export async function POST(
 ) {
   const { businessId } = await context.params;
   try {
-    const ctx = await requireAiRouteContext(businessId);
+    const ctx = await requireAiRouteContext(businessId, {
+      anyFeature: ["limited_ai", "ai_assistant", "advanced_ai"],
+      consume: true,
+    });
     if (!ctx.ok) return ctx.response;
     const limited = enforceAiRateLimit("chat", ctx.user.id, businessId);
     if (limited) return limited;
@@ -74,9 +78,13 @@ export async function POST(
         return NextResponse.json({ error: error.message }, { status: 403 });
       }
     }
-    console.error("[bizpilot:ai-chat] request failed", {
-      message: error instanceof Error ? error.message : "unknown",
-    });
+    if (error instanceof Error && error.message.includes("ai_quota_exceeded")) {
+      return NextResponse.json(
+        { error: "Monthly AI message limit reached. Upgrade your plan or wait until next month.", code: "ai_quota_exceeded" },
+        { status: 402 },
+      );
+    }
+    await recordPlatformError({ source: "api.ai.chat", error, businessId });
     return NextResponse.json(
       { error: "The assistant could not answer right now. No business data was changed. Please try again." },
       { status: 500 },

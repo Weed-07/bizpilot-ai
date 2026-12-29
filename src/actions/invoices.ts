@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireBusinessAccess } from "@/lib/auth/guards";
 import { writeAuditLog } from "@/lib/audit";
+import { hasActivePlanFeature } from "@/lib/billing/plans";
 import { todayInTimeZone } from "@/lib/date-range";
 import { isUniqueViolation, withUserContext, type DbTransaction } from "@/lib/db/tenant";
 import {
@@ -60,6 +61,19 @@ function mapInvoiceError(error: unknown, fallback: string): FormState {
       status: "error",
       message: "An invoice with that detail already exists.",
       code: "duplicate",
+    };
+  }
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === "42501"
+  ) {
+    return {
+      status: "error",
+      code: "forbidden",
+      message:
+        "This change was blocked by workspace permissions or your current subscription plan's feature access. Check your plan in Subscription settings.",
     };
   }
   return toErrorFormState(error, fallback, "invoices");
@@ -224,6 +238,14 @@ export async function createInvoiceAction(
       status: "error",
       code: "forbidden",
       message: "You do not have permission to create invoices in this workspace.",
+    };
+  }
+  if (!(await hasActivePlanFeature(user.id, access.business.id, "invoices"))) {
+    return {
+      status: "error",
+      code: "plan_feature",
+      message:
+        "Invoices are not included in your current plan. Upgrade to the Business plan or higher in Subscription settings to create invoices.",
     };
   }
   const parsed = invoiceSchema.safeParse(readInvoiceForm(formData));

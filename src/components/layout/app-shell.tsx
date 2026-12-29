@@ -5,9 +5,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BarChart3,
+  Bell,
   Bot,
   Building2,
   ChevronDown,
+  CreditCard,
   FileText,
   LayoutDashboard,
   LogOut,
@@ -18,7 +20,10 @@ import {
   PanelLeftOpen,
   ReceiptText,
   Settings2,
+  ShieldCheck,
   ShoppingCart,
+  SlidersHorizontal,
+  UserPlus,
   UserRound,
   Users,
   Wallet,
@@ -26,6 +31,10 @@ import {
 } from "lucide-react";
 import { logoutAction } from "@/actions/auth";
 import { BrandLogo } from "@/components/brand/logo";
+import {
+  NotificationBell,
+  type ShellNotification,
+} from "@/components/notifications/notification-bell";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { cn, initials } from "@/lib/utils";
 
@@ -47,6 +56,7 @@ type NavItem = {
   href: string;
   icon: typeof LayoutDashboard;
   anyPermission?: string[];
+  badge?: number;
 };
 
 function buildOperationsNav(base: string, isOwner: boolean, permissions: string[]): NavItem[] {
@@ -88,6 +98,62 @@ function buildOperationsNav(base: string, isOwner: boolean, permissions: string[
   return items;
 }
 
+function buildAccountNav(
+  base: string,
+  isOwner: boolean,
+  permissions: string[],
+  unreadCount: number,
+  pendingInvitationCount: number,
+  isPlatformAdmin: boolean,
+): NavItem[] {
+  const can = (key: string) => isOwner || permissions.includes(key);
+  const items: NavItem[] = [
+    { label: "Profile & security", href: `${base}/settings/profile`, icon: UserRound },
+  ];
+  if (can("notifications.view")) {
+    items.push({
+      label: "Notifications",
+      href: `${base}/notifications`,
+      icon: Bell,
+      badge: unreadCount,
+    });
+  }
+  items.push({
+    label: "Notification preferences",
+    href: `${base}/settings/notifications`,
+    icon: SlidersHorizontal,
+  });
+  if (can("members.view")) {
+    items.push({ label: "Team & roles", href: `${base}/settings/team`, icon: Users });
+  }
+  if (can("billing.view") || can("billing.manage")) {
+    items.push({
+      label: "Subscription & billing",
+      href: `${base}/settings/subscription`,
+      icon: CreditCard,
+    });
+  }
+  if (can("business.manage")) {
+    items.push({
+      label: "Business settings",
+      href: `${base}/settings/business`,
+      icon: Settings2,
+    });
+  }
+  if (pendingInvitationCount > 0) {
+    items.push({
+      label: "Pending invitations",
+      href: "/invitations",
+      icon: UserPlus,
+      badge: pendingInvitationCount,
+    });
+  }
+  if (isPlatformAdmin) {
+    items.push({ label: "Platform admin", href: "/admin", icon: ShieldCheck });
+  }
+  return items;
+}
+
 function businessInitials(name: string) {
   return initials(name) || "B";
 }
@@ -98,6 +164,9 @@ function SidebarBody({
   roleName,
   isOwner,
   permissions,
+  unreadCount = 0,
+  pendingInvitationCount = 0,
+  isPlatformAdmin = false,
   collapsed = false,
   mobile = false,
   onNavigate,
@@ -107,6 +176,9 @@ function SidebarBody({
   roleName: string;
   isOwner: boolean;
   permissions: string[];
+  unreadCount?: number;
+  pendingInvitationCount?: number;
+  isPlatformAdmin?: boolean;
   collapsed?: boolean;
   mobile?: boolean;
   onNavigate?: () => void;
@@ -114,10 +186,15 @@ function SidebarBody({
   const pathname = usePathname();
   const base = `/app/${business.id}`;
   const operationsNav = buildOperationsNav(base, isOwner, permissions);
+  const accountNav = buildAccountNav(
+    base,
+    isOwner,
+    permissions,
+    unreadCount,
+    pendingInvitationCount,
+    isPlatformAdmin,
+  );
   const overviewActive = pathname === base;
-  const profileActive = pathname.startsWith(`${base}/settings/profile`);
-  const businessActive = pathname.startsWith(`${base}/settings/business`);
-  const canManageBusiness = isOwner || permissions.includes("business.manage");
 
   return (
     <>
@@ -211,54 +288,51 @@ function SidebarBody({
         )}
 
         <ul className={cn("mt-2 space-y-1", collapsed && "mt-3")}>
-          <li>
-            <Link
-              href={`${base}/settings/profile`}
-              onClick={onNavigate}
-              aria-current={profileActive ? "page" : undefined}
-              title={collapsed ? "Profile & security" : undefined}
-              className={cn(
-                "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition",
-                collapsed && "justify-center px-2",
-                profileActive
-                  ? "bg-white/10 text-white"
-                  : "text-slate-300 hover:bg-white/[0.06] hover:text-white",
-              )}
-            >
-              {profileActive ? (
-                <span aria-hidden="true" className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand-400" />
-              ) : null}
-              <UserRound aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
-              {!collapsed ? <span>Profile &amp; security</span> : <span className="sr-only">Profile &amp; security</span>}
-            </Link>
-          </li>
-          {canManageBusiness ? (
-            <li>
-              <Link
-                href={`${base}/settings/business`}
-                onClick={onNavigate}
-                aria-current={businessActive ? "page" : undefined}
-                title={collapsed ? "Business settings" : undefined}
-                className={cn(
-                  "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition",
-                  collapsed && "justify-center px-2",
-                  businessActive
-                    ? "bg-white/10 text-white"
-                    : "text-slate-300 hover:bg-white/[0.06] hover:text-white",
-                )}
-              >
-                {businessActive ? (
-                  <span aria-hidden="true" className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand-400" />
-                ) : null}
-                <Settings2 aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
-                {!collapsed ? (
-                  <span>Business settings</span>
-                ) : (
-                  <span className="sr-only">Business settings</span>
-                )}
-              </Link>
-            </li>
-          ) : null}
+          {accountNav.map((item) => {
+            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+            return (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  onClick={onNavigate}
+                  aria-current={active ? "page" : undefined}
+                  title={collapsed ? item.label : undefined}
+                  className={cn(
+                    "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition",
+                    collapsed && "justify-center px-2",
+                    active
+                      ? "bg-white/10 text-white"
+                      : "text-slate-300 hover:bg-white/[0.06] hover:text-white",
+                  )}
+                >
+                  {active ? (
+                    <span aria-hidden="true" className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand-400" />
+                  ) : null}
+                  <item.icon aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
+                  {!collapsed ? (
+                    <>
+                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                      {item.badge && item.badge > 0 ? (
+                        <span className="rounded-full bg-brand-500/30 px-1.5 py-0.5 text-[10px] font-semibold text-brand-100">
+                          {item.badge > 99 ? "99+" : item.badge}
+                        </span>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      <span className="sr-only">{item.label}</span>
+                      {item.badge && item.badge > 0 ? (
+                        <span
+                          aria-hidden="true"
+                          className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-brand-400"
+                        />
+                      ) : null}
+                    </>
+                  )}
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       </nav>
 
@@ -307,6 +381,9 @@ export function AppShell({
   isOwner,
   permissions,
   workspaceCount,
+  notifications,
+  pendingInvitationCount = 0,
+  isPlatformAdmin = false,
   children,
 }: {
   user: ShellUser;
@@ -315,6 +392,9 @@ export function AppShell({
   isOwner: boolean;
   permissions: string[];
   workspaceCount: number;
+  notifications?: { unreadCount: number; items: ShellNotification[] };
+  pendingInvitationCount?: number;
+  isPlatformAdmin?: boolean;
   children: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(false);
@@ -376,6 +456,9 @@ export function AppShell({
           roleName={roleName}
           isOwner={isOwner}
           permissions={permissions}
+          unreadCount={notifications?.unreadCount ?? 0}
+          pendingInvitationCount={pendingInvitationCount}
+          isPlatformAdmin={isPlatformAdmin}
           collapsed={collapsed}
         />
         <div className="border-t border-white/10 p-3">
@@ -419,6 +502,9 @@ export function AppShell({
               roleName={roleName}
               isOwner={isOwner}
               permissions={permissions}
+              unreadCount={notifications?.unreadCount ?? 0}
+              pendingInvitationCount={pendingInvitationCount}
+              isPlatformAdmin={isPlatformAdmin}
               mobile
               onNavigate={() => setMobileOpen(false)}
             />
@@ -450,6 +536,14 @@ export function AppShell({
             </div>
           </div>
 
+          <div className="flex items-center gap-1 sm:gap-2">
+            {notifications ? (
+              <NotificationBell
+                businessId={business.id}
+                initialNotifications={notifications.items}
+                initialUnreadCount={notifications.unreadCount}
+              />
+            ) : null}
           <details className="group relative">
             <summary className="flex cursor-pointer list-none items-center gap-2.5 rounded-xl px-2 py-1.5 transition hover:bg-slate-100 [&::-webkit-details-marker]:hidden">
               <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-navy-900 text-xs font-semibold text-white">
@@ -490,6 +584,29 @@ export function AppShell({
                   Switch workspace
                 </Link>
               ) : null}
+              {pendingInvitationCount > 0 ? (
+                <Link
+                  href="/invitations"
+                  className="flex items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-sm text-navy-800 transition hover:bg-slate-50"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <UserPlus aria-hidden="true" className="h-4 w-4 text-slate-500" />
+                    Pending invitations
+                  </span>
+                  <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700">
+                    {pendingInvitationCount}
+                  </span>
+                </Link>
+              ) : null}
+              {isPlatformAdmin ? (
+                <Link
+                  href="/admin"
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-navy-800 transition hover:bg-slate-50"
+                >
+                  <ShieldCheck aria-hidden="true" className="h-4 w-4 text-slate-500" />
+                  Platform admin
+                </Link>
+              ) : null}
               <div className="my-1 h-px bg-slate-100" />
               <form action={logoutAction}>
                 <SubmitButton
@@ -504,6 +621,7 @@ export function AppShell({
               </form>
             </div>
           </details>
+          </div>
         </header>
 
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">

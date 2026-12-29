@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import { PlanFeatureUpsell } from "@/components/billing/plan-feature-upsell";
 import { InventoryNav } from "@/components/inventory/inventory-nav";
 import { IntelligencePanel } from "@/components/inventory/intelligence-panel";
 import { EmptyState } from "@/components/ui/empty-state";
+import { getEffectivePlan, planHasFeature } from "@/lib/billing/plans";
 import { requireBusinessAccess } from "@/lib/auth/guards";
 import { withUserContext } from "@/lib/db/tenant";
 import { computeInventoryIntelligence } from "@/lib/inventory/intelligence";
@@ -25,7 +27,10 @@ export default async function InventoryIntelligencePage({
     );
   }
 
-  const data = await withUserContext(user.id, (tx) => computeInventoryIntelligence(tx, businessId));
+  const effective = await getEffectivePlan(user.id, businessId);
+  const entitled =
+    Boolean(effective?.isEffective) &&
+    planHasFeature(effective?.plan ?? null, "advanced_inventory_reports");
 
   return (
     <div className="space-y-6">
@@ -43,11 +48,30 @@ export default async function InventoryIntelligencePage({
 
       <InventoryNav businessId={businessId} active="/intelligence" />
 
-      <IntelligencePanel
-        businessId={businessId}
-        currency={access.business.currency.trim()}
-        initialData={data}
-      />
+      {entitled ? (
+        <IntelligencePanelContent businessId={businessId} userId={user.id} currency={access.business.currency.trim()} />
+      ) : (
+        <PlanFeatureUpsell
+          businessId={businessId}
+          title="Advanced inventory reports require a plan upgrade"
+          description="Your current plan does not include advanced inventory reports (restock suggestions, fast movers, demand trends, and overstock analysis)."
+          planHint="Included with Business and Premium plans."
+          canViewBilling={access.can("billing.view")}
+        />
+      )}
     </div>
   );
+}
+
+async function IntelligencePanelContent({
+  businessId,
+  userId,
+  currency,
+}: {
+  businessId: string;
+  userId: string;
+  currency: string;
+}) {
+  const data = await withUserContext(userId, (tx) => computeInventoryIntelligence(tx, businessId));
+  return <IntelligencePanel businessId={businessId} currency={currency} initialData={data} />;
 }

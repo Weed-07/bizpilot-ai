@@ -67,6 +67,9 @@ The SQL migrations are in `supabase/migrations/` and must be applied in filename
 6. `202612230006_reference_data.sql` — 30 permission definitions and the Free/Growth/Pro plan catalog
 7. `202612230007_local_auth_verified_registration.sql` — verified local registration, removes unused verification RPCs, and marks existing users verified
 8. `20261223120000_local_auth_functions.sql`, `20261223130000_fix_local_auth.sql`, `20261223140000_stage2_operations.sql` — local auth helpers and Stage 2 schema/RLS additions (`products.quantity`/`image_url`, movement `sign`, customer references/interactions, sales idempotency, stock purchases, tasks, payment method settings, audit log inserts)
+9. Stage 3–4 finance and AI migrations, then Stage 5:
+   - `202612270001_stage5_billing_team_notifications_admin.sql` — Starter/Business/Premium plan catalog (migrated in place from Free/Growth/Pro), plan feature/limit helpers, `billing_records`, `team_invitations`, `notification_preferences`, `support_requests`, `platform_errors`, `platform_audit_logs`, `users.is_platform_admin`, notification triggers (low inventory, new sale) and overdue sync RPC, AI quota trigger, Stage 5 RBAC roles (`sales_staff`, `inventory_staff`, `accountant`, etc.) and RLS.
+   - `202612290001_stage5_enforcement_fixes.sql` — includes all unpaid statuses (`pending`, `sent`, `partially_paid`, `overdue`) in overdue invoice notifications, enforces `max_products` via a database trigger, and allows active workspace members to read their workspace's `subscriptions` row (so non-billing roles like Manager/Accountant get accurate server-side plan checks; `billing_records` history remains `billing.view`-only and plan updates remain `billing.manage`-only).
 
 Stage 2 product images reuse the same validation rules as logos (PNG/JPG/WebP, ≤ 2 MB). Local mode stores them under gitignored `var/uploads/products/[businessId]/` and serves them through `/api/uploads/products/[businessId]/[filename]`; Supabase mode uses the optional `product-images` bucket.
 
@@ -108,14 +111,54 @@ Open `http://localhost:3000`.
 
 1. Register at `/register`. Local mode creates the account already verified, signs the user in immediately, and goes straight to onboarding.
 2. Complete onboarding at `/onboarding`: business name, category, team size, country, city/address, language, currency, timezone, contact info, logo (optional), and plan.
-3. Submitting atomically creates the business, the owner membership, six default roles (Owner, Administrator, Manager, Accountant, Cashier, Viewer), role permissions, the subscription state, and an audit log entry. Idempotency keys prevent duplicate workspaces on retry.
+3. Submitting atomically creates the business, the owner membership, default roles (Owner, Administrator, Manager, Accountant, Sales Staff, Inventory Staff, Cashier, Viewer), role permissions, the subscription state, and an audit log entry. Idempotency keys prevent duplicate workspaces on retry.
 4. The workspace overview at `/app/[businessId]` shows the business profile, your role, and plan. Profile and security settings are at `/app/[businessId]/settings/profile`.
 
-## Subscription behavior in Stage 1
+## Subscription behavior
 
-- Free plan → `active` immediately.
-- Paid plans with a trial → `trialing` with `trial_ends_at`.
-- Other paid plans → `pending_payment`; no payment is collected and online billing is not part of Stage 1.
+- Starter (`starter`, $0) → `active` immediately. Includes basic sales, basic inventory, customers, basic reporting, and limited AI usage (`limited_ai`). Invoices, expenses, and advanced AI require a higher plan.
+- Business (`business`, $29/mo or $290/yr) → Starter plus `advanced_analytics`, `ai_assistant`, `invoices`, `expenses`, and `advanced_inventory_reports`. First paid selection with available trial starts `trialing` (`trial_ends_at` set); later paid periods without a live payment provider become `pending_payment`.
+- Premium (`premium`, $79/mo or $790/yr) → Business plus `advanced_ai` (AI marketing/actions), `multiple_staff_accounts` (up to `max_users` 25 including owner), `advanced_reporting`, `priority_support`, and `automation`.
+- `pending_payment` is **not** an effective subscription: paid features and paid plan quotas stay inactive until payment is confirmed by a platform administrator. No live charges are ever simulated.
+- Effective plan features are enforced on the backend by PostgreSQL RLS (`invoices`, `expenses` via `has_plan_feature`), database triggers (`max_products` on product insert, `max_ai_messages_per_month` on AI messages, staff seat limits in team RPCs), server actions (`hasActivePlanFeature` pre-checks with friendly errors), and AI API route guards (`limited_ai`/`ai_assistant`/`advanced_ai` for assistant chat; `advanced_ai` for marketing/actions; `advanced_inventory_reports` for inventory intelligence API and page). Pages show an explicit upgrade card when a feature is locked by the current plan.
+- Payment provider adapter (`src/lib/billing/providers.ts`) is an integration-ready stub for local Mobile Money / card providers (`local_dev` records). Every local/dev plan change writes an append-only `billing_records` row explicitly labeled as local/dev with no charge collected, writes an `audit_logs` entry, and notifies members with `billing.view`.
+
+## Team management and RBAC (Stage 5)
+
+- System roles: Owner (`owner`), Administrator (`admin`), Manager (`manager`), Sales Staff (`sales_staff`), Inventory Staff (`inventory_staff`), Accountant (`accountant`), plus legacy Cashier (`cashier`) and Viewer (`viewer`).
+- Server-side authorization runs through `requireBusinessAccess` + `access.can(permission)` in server actions/pages and `has_business_permission` in PostgreSQL RLS. Never relies on client claims.
+- Team management at `/app/[businessId]/settings/team` requires `members.manage` (Owner and Administrator; billing plan changes require `billing.manage`, Owner only). Features:
+  - Add an already-registered user by email with a role (enforces plan staff seat limits via `team_staff_capacity` and `multiple_staff_accounts`); unregistered emails create a pending `team_invitations` row (hashed token, expiry).
+  - Pending invitees see invitations at `/invitations` (also linked from `/app`) and can accept/revoke.
+  - Change roles, suspend/reactivate, remove, revoke pending invitations. Owner lockout is prevented (owner role cannot be assigned or removed, owner membership cannot be deactivated, and self role/status changes are blocked).
+  - Team/role changes write to `audit_logs` and send `account_update` notifications.
+
+## Notifications (Stage 5)
+
+- Stored in `notifications` with `business_id` + `user_id` scoping and RLS (`user_id = current_user_id()` and active membership).
+- Event types: `low_inventory`, `new_sale`, `invoice_overdue` (synced idempotently via `sync_overdue_invoice_notifications`), `account_update`, `subscription_change`, and `support_request`.
+- Bell/drawer in the app shell plus full list at `/app/[businessId]/notifications` (unread count, mark read/unread, mark all read).
+- Preferences at `/app/[businessId]/settings/notifications` for `in_app`, `email`, `sms`, and `whatsapp`. `in_app` is active; email/SMS/WhatsApp are integration-ready stubs that save preferences without sending anything.
+
+## Platform administration (Stage 5, `/admin`)
+
+- Protected on the server by `isPlatformAdminUser` / `requirePlatformAdmin` (checks `public.users.is_platform_admin` for the authenticated user — never business role or frontend state). Non-admins are denied by both the `/admin` layout and every server action and SQL RPC.
+- Pages: overview with real platform stats/plan distribution/AI usage (`/admin`), businesses (`/admin/businesses`, `/admin/businesses/[businessId]` with subscription management), users (`/admin/users`), plan catalog editor (`/admin/plans`), support requests (`/admin/support`), and platform errors (`/admin/errors`).
+- `bizpilot_app` cannot write `users.is_platform_admin`. Grant or revoke platform admin safely as the database owner using the bootstrap script (tenant RLS is not bypassed or weakened):
+
+```bash
+# Grant (use your local DB owner role; omit -h/-U if your local socket/role setup differs)
+psql -h 127.0.0.1 -U u0_a384 -d bizpilot \
+  -v admin_email='user@example.com' \
+  -f db/bootstrap/platform-admin.sql
+
+# Revoke
+psql -h 127.0.0.1 -U u0_a384 -d bizpilot \
+  -v admin_email='user@example.com' -v admin_flag=false \
+  -f db/bootstrap/platform-admin.sql
+```
+
+`PLATFORM_ADMIN_EMAIL` can be set instead of `-v admin_email=...`. The user must already exist (registered in the app).
 
 ## Scripts
 
@@ -143,6 +186,12 @@ npm run typecheck  # TypeScript strict check
 | `/app/[businessId]/customers`, `/new`, `/[customerId]` | Customer list/segmentation, create profile, profile/history/interactions |
 | `/app/[businessId]/settings/profile` | Profile, password, and session management |
 | `/app/[businessId]/settings/business` | Business payment method configuration and workspace profile |
+| `/app/[businessId]/settings/subscription` | Current plan, usage meters, plan comparison, upgrade/downgrade, renewal & auto-renew preferences, cancellation, billing history, Mobile Money stub status, support requests |
+| `/app/[businessId]/settings/team` | Team members, add/invite by email, role changes, suspend/activate/remove, invitations, staff capacity, audit history |
+| `/invitations` | View and accept pending workspace invitations for the signed-in email |
+| `/app/[businessId]/notifications` | In-app notifications with filters, unread count, mark read/unread, mark all read |
+| `/app/[businessId]/settings/notifications` | Per-event notification preferences (in-app active; email/SMS/WhatsApp stubs) |
+| `/admin`, `/admin/businesses`, `/admin/businesses/[businessId]`, `/admin/users`, `/admin/plans`, `/admin/support`, `/admin/errors` | Platform admin console (server-verified `is_platform_admin` required) |
 | `/api/businesses/[businessId]/inventory/intelligence` | Auth-gated read-only inventory intelligence JSON |
 | `/api/businesses/[businessId]/customers/export` | Auth-gated customers CSV export |
 | `/api/uploads/logos/[userId]/[filename]` | Auth-gated local logo file serving |

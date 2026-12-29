@@ -12,7 +12,9 @@ export async function GET(
 ) {
   const { businessId } = await context.params;
   try {
-    const ctx = await requireAiRouteContext(businessId);
+    const ctx = await requireAiRouteContext(businessId, {
+      anyFeature: ["limited_ai", "ai_assistant", "advanced_ai"],
+    });
     if (!ctx.ok) return ctx.response;
     const limited = enforceAiRateLimit("conversations", ctx.user.id, businessId);
     if (limited) return limited;
@@ -38,7 +40,9 @@ export async function POST(
 ) {
   const { businessId } = await context.params;
   try {
-    const ctx = await requireAiRouteContext(businessId);
+    const ctx = await requireAiRouteContext(businessId, {
+      anyFeature: ["limited_ai", "ai_assistant", "advanced_ai"],
+    });
     if (!ctx.ok) return ctx.response;
     const limited = enforceAiRateLimit("conversations", ctx.user.id, businessId);
     if (limited) return limited;

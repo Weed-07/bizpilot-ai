@@ -28,7 +28,9 @@ export async function GET(
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
   try {
-    const ctx = await requireAiRouteContext(rawParams.businessId);
+    const ctx = await requireAiRouteContext(rawParams.businessId, {
+      anyFeature: ["limited_ai", "ai_assistant", "advanced_ai"],
+    });
     if (!ctx.ok) return ctx.response;
     const parsedParams = paramsSchema.safeParse(rawParams);
     if (!parsedParams.success) {
@@ -67,7 +69,9 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
   try {
-    const ctx = await requireAiRouteContext(rawParams.businessId);
+    const ctx = await requireAiRouteContext(rawParams.businessId, {
+      anyFeature: ["limited_ai", "ai_assistant", "advanced_ai"],
+    });
     if (!ctx.ok) return ctx.response;
     const parsedParams = paramsSchema.safeParse(rawParams);
     if (!parsedParams.success) {
@@ -112,7 +116,9 @@ export async function DELETE(
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
   try {
-    const ctx = await requireAiRouteContext(rawParams.businessId);
+    const ctx = await requireAiRouteContext(rawParams.businessId, {
+      anyFeature: ["limited_ai", "ai_assistant", "advanced_ai"],
+    });
     if (!ctx.ok) return ctx.response;
     const parsedParams = paramsSchema.safeParse(rawParams);
     if (!parsedParams.success) {

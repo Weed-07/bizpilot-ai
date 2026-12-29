@@ -6,7 +6,9 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Select } from "@/components/ui/input";
+import { PlanFeatureUpsell } from "@/components/billing/plan-feature-upsell";
 import { requireBusinessAccess } from "@/lib/auth/guards";
+import { hasActivePlanFeature } from "@/lib/billing/plans";
 import {
   listExpenseCategories,
   listExpenses,
@@ -39,6 +41,18 @@ export default async function ExpensesPage({
       <EmptyState
         title="Expenses unavailable"
         description="Your role does not include permission to view expenses in this workspace."
+      />
+    );
+  }
+
+  if (!(await hasActivePlanFeature(user.id, businessId, "expenses"))) {
+    return (
+      <PlanFeatureUpsell
+        businessId={businessId}
+        title="Expenses are not included in your current plan"
+        description="Your current plan does not include expense tracking. Any previously recorded expenses are safely preserved and remain accessible once your workspace has an active plan with expenses."
+        planHint="Included with Business and Premium plans."
+        canViewBilling={access.can("billing.view")}
       />
     );
   }
